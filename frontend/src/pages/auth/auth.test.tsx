@@ -99,7 +99,7 @@ describe("Estimate (BR-03, BR-05, BR-06)", () => {
   it("shows minutes, arrival and the unavailable state", () => {
     const { rerender } = render(<Estimate state="MINUTES" minutes={7} eta="10:42" />);
     expect(screen.getByText("7")).toBeInTheDocument();
-    expect(screen.getByText("10:42")).toBeInTheDocument();
+    expect(screen.getByText(/Đến\s*10:42/)).toBeInTheDocument();
     rerender(<Estimate state="ARRIVING" minutes={0} eta={null} />);
     expect(screen.getByText("Xe sắp đến")).toBeInTheDocument();
     rerender(<Estimate state="UNAVAILABLE" minutes={null} eta={null} />);
