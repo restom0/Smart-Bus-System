@@ -1,0 +1,70 @@
+# Big data pipeline (HDFS + Spark batch, Kafka + Spark Structured Streaming). Paths are relative to this file.
+# Every key listed in smartbus_bigdata/config.py ENV can be overridden by that environment variable;
+# docker-compose.yml sets them for the containers.
+ml_config: ../ml/config.yaml          # matching, labels, models, split, test set: shared with the local pipeline
+seed_dir: ../backend/src/main/resources/db/seed  # same network as the web app; ../data/seed-mcpt adds the routes
+                                                # crawled from buyttphcm.com.vn (switch the backend seed with it)
+out_dir: out                          # model packages, test set, reports, sensor profile
+
+kaggle:                               # HCMC BUS GPS DATASET: 517 JSON files, 34.9 GB, 2025-03-20 -> 2025-05-11
+  input: ../archive/part*/part*/*.json
+  mapping: ../archive/vehicle_route_mapping.csv
+
+lake:
+  root: hdfs://namenode:9000/smartbus # bronze/ silver/ gold/ reference/ stream/ models/ reports/ checkpoints/
+
+spark:
+  master: local[*]
+  shuffle_partitions: 64
+  driver_memory: 2g
+  executor_memory: 3g
+  batch_cores: 4                      # spark.cores.max of a batch run on the standalone cluster
+  stream_cores: 2                     # the streaming job keeps these cores while it runs
+
+batch:
+  labels: {sample_interval_s: 120, max_stops_ahead: 20}   # on top of ml_config labels: fewer rows per trip
+  train_rows: 2000000                 # rows pulled to the driver for scikit-learn
+  validation_rows: 300000
+  test_rows: 150000                   # test set CSV stays far below the 100 MB upload limit of the web app
+  profile_rows: 1500000
+
+kafka:
+  bootstrap: localhost:9094
+  topics:
+    raw: bus.gps.raw                  # sensor -> stream: UFMS BusWayPoint JSON, key = vehicle
+    matched: bus.gps.matched          # every fix after map-matching with its status, key = vehicle
+    predictions: bus.eta.predictions  # one event per accepted fix with the ETA of every stop ahead
+    route_stats: bus.route.stats      # one record per route direction and event-time window
+
+stream:
+  trigger: 5 seconds
+  max_offsets_per_trigger: 50000
+  state_timeout_ms: 1800000           # a vehicle silent for 30 min loses its map-matching state
+  checkpoint: hdfs://namenode:9000/smartbus/checkpoints
+  model_refresh_s: 15                 # smartbus.prediction.model-refresh
+  model_package: null                 # model .zip served when postgres.dsn is not set
+  max_stops_ahead: 30                 # smartbus.prediction.max-stops-ahead
+  max_minutes: 180                    # BR-06
+  position_retention_s: 1800          # smartbus.positions.retention
+  window: 5 minutes                   # route-stats: tumbling event-time window
+  watermark: 3 minutes                # route-stats: lateness waited for; 99 % of the delays measured on 2025-03-22
+  slow_kmh: 10                        # route-stats: a fix below this speed counts as slow
+  future_tolerance_s: 120             # a fix this far ahead of its arrival time has a wrong clock: set aside
+  metrics_dir: out/metrics            # per-trigger progress and per-batch status counts (JSON lines)
+
+redis:
+  url: redis://localhost:6379
+
+postgres:
+  dsn: null                           # postgresql://smartbus:<password>@postgres:5432/smartbus (model the Admin activated)
+
+sensor:
+  mode: synthetic                     # synthetic: buses driven by the profile | replay: recorded fixes, shifted to now
+  profile: out/sensor_profile.json    # written by `batch --steps profile`; sensor_profile.sample.json until then
+  scale: 1.0                          # buses per route = average buses of the profile at the current hour x scale
+  routes: []                          # route ids to simulate; empty = every route in the profile
+  replay_files: []
+  replay_order: arrival               # arrival: file order, late and repeated fixes kept | event: sorted by time
+  speedup: 1.0
+  tick_s: 1.0
+  seed: 7

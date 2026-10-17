@@ -1,0 +1,334 @@
+/* Shared layout pieces of the Admin and Data Scientist screens (Figma page "Admin & Data Scientist"). */
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 20px;
+}
+
+.subtitle {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.breadcrumb {
+  display: flex;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.breadcrumb a {
+  text-decoration: none;
+}
+
+.tabs {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tab {
+  padding: 10px 14px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 15px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tabActive {
+  color: var(--primary-strong);
+  border-bottom-color: var(--primary);
+  font-weight: 600;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+}
+
+.toolbar :global(.search-box) {
+  flex: 1 1 280px;
+  max-width: 420px;
+  background: var(--surface);
+  min-height: 44px;
+}
+
+.inlineLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.inlineLabel :global(.select) {
+  width: 160px;
+}
+
+/* main column + side column (imports, test set upload, model import) */
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.columnsWide {
+  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr);
+}
+
+@media (max-width: 1199px) {
+  .columns,
+  .columnsWide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 14px;
+  white-space: nowrap;
+}
+
+.linkButton {
+  border: none;
+  background: transparent;
+  padding: 6px 0;
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--primary);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.linkButton:hover {
+  color: var(--primary-strong);
+}
+
+.linkDanger {
+  color: var(--danger);
+}
+
+.linkDanger:hover {
+  color: #8a1a12;
+}
+
+.code {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+.small {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.cardTitle {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 18px;
+  padding: 18px 20px;
+  border-radius: var(--radius-card);
+  border: 1px solid #b9dcc7;
+  background: #eef8f2;
+}
+
+.bannerNeutral {
+  border-color: var(--line-soft);
+  background: var(--surface);
+}
+
+.bannerIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--success-soft);
+  color: var(--success);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.bannerTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.grow {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.stat {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--ground);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.statBad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.statBad .statLabel {
+  color: var(--danger);
+}
+
+.statLabel {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.statValue {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--success-soft);
+  color: #14532d;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.issues {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.issues li {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--row-line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+}
+
+.issues li:last-child {
+  border-bottom: none;
+}
+
+.refs li {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.issueWhere {
+  font-family: var(--mono);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.issueText {
+  color: var(--danger);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 12px 0;
+  border-top: 1px solid var(--row-line);
+}
+
+.selectableRow {
+  cursor: pointer;
+}
+
+.scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.preview {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.preview th,
+.preview td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--row-line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.preview th {
+  color: var(--muted);
+  font-weight: 600;
+  background: var(--surface-alt);
+}
+
+.footerActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 10px;
+}

@@ -1,0 +1,17 @@
+{
+  "source": "https://buyttphcm.com.vn (businfo API)",
+  "base_url": "http://apicms.ebms.vn/businfo/",
+  "started_at": "2026-10-11T13:24:06Z",
+  "finished_at": "2026-10-11T14:37:22Z",
+  "counts": {
+    "routes": 181,
+    "variants": 338,
+    "stops": 14049,
+    "path_points": 130232,
+    "timetables": 366,
+    "trips": 20179
+  },
+  "fetched": 1537,
+  "cached": 0,
+  "errors": []
+}

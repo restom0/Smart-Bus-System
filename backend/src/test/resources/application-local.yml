@@ -1,0 +1,19 @@
+# Profile used by LocalDevApplication (./mvnw spring-boot:test-run): no Docker, no Redis, demo buses on.
+# The accounts below exist only in this throw-away local database.
+spring:
+  cache:
+    type: simple
+management:
+  health:
+    redis:
+      enabled: false
+smartbus:
+  positions:
+    store: memory
+  simulator:
+    enabled: true
+  bootstrap:
+    admin-username: admin
+    admin-password: local-admin-pass
+    scientist-username: scientist
+    scientist-password: local-scientist-pass

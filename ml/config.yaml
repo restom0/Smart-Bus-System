@@ -1,0 +1,44 @@
+# Smart Bus App training pipeline (FR-10). Paths are relative to this file.
+seed_dir: ../backend/src/main/resources/db/seed   # routes, stops, geometry, vehicles (same data as the backend)
+raw_dir: data/raw                                 # put the Kaggle "HCMC BUS GPS DATASET" files here
+out_dir: out
+timezone: Asia/Ho_Chi_Minh                        # used for timestamps without a zone
+random_state: 42
+
+gps:
+  # Column names are detected automatically (vehicle/plate, datetime/timestamp, lat/lng or x/y, speed, route).
+  # Override here if a file uses other names, e.g. {vehicle: VehicleNo, time: GPSDateTime, latlon: Strlatlon}
+  columns: {}
+  bbox: [10.3, 106.3, 11.2, 107.1]                # min_lat, min_lng, max_lat, max_lng (Ho Chi Minh City)
+
+matching:
+  max_offset_m: 150          # farther than this from both directions = off route
+  backtrack_m: 120           # GPS jitter tolerated before a new trip starts
+  max_gap_minutes: 20
+  min_points_per_trip: 8
+
+labels:
+  arrive_tolerance_m: 15
+  sample_interval_s: 60      # one observation per minute per trip
+  max_stops_ahead: 30
+  max_minutes: 180           # BR-06
+
+split:                       # by trip start time; the rest is the test set
+  train: 0.70
+  validation: 0.15
+
+models:
+  random_forest: {n_estimators: 60, max_depth: 14, min_samples_leaf: 20, max_samples: 0.5}   # keeps the ONNX file small enough to serve
+  linear_regression: {}
+  decision_tree: {max_depth: 14, min_samples_leaf: 5}
+  svr: {C: 10.0, epsilon: 0.5, max_samples: 8000}
+
+test_set:                    # exported for the Admin to import (UC-11)
+  code: test-hcm
+  version: 1
+
+synthetic:                   # `synth` command only
+  days: 3
+  routes: ["01", "03", "08", "19", "56"]
+  interval_s: 20
+  start_date: "2026-09-14"

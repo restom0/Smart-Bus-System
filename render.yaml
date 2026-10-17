@@ -1,0 +1,77 @@
+# Render Blueprint: API from the image GitHub Actions pushes to GHCR, PostgreSQL and Key Value (Redis).
+# Render dashboard > New > Blueprint > this repository. Values marked sync: false are asked for once.
+services:
+  - type: web
+    name: smart-bus-api
+    runtime: image
+    image:
+      # replace OWNER with the GitHub user or organisation (lowercase)
+      url: ghcr.io/OWNER/smart-bus-backend:latest
+      # needed only while the GHCR package is private (Render > Settings > Registry credentials)
+      # creds:
+      #   fromRegistryCreds:
+      #     name: ghcr
+    plan: free
+    region: singapore
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: DB_HOST
+        fromDatabase:
+          name: smart-bus-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: smart-bus-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: smart-bus-db
+          property: database
+      - key: DB_USER
+        fromDatabase:
+          name: smart-bus-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: smart-bus-db
+          property: password
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: smart-bus-cache
+          property: connectionString
+      - key: APP_JWT_SECRET
+        generateValue: true
+      # the Vercel address of the web app, e.g. https://smart-bus.vercel.app
+      - key: APP_CORS_ALLOWED_ORIGINS
+        sync: false
+      - key: APP_ADMIN_USERNAME
+        value: admin
+      - key: APP_ADMIN_PASSWORD
+        sync: false
+      - key: APP_SCIENTIST_USERNAME
+        value: scientist
+      - key: APP_SCIENTIST_PASSWORD
+        sync: false
+      - key: APP_INGEST_API_KEY
+        sync: false
+      - key: APP_SIMULATOR_ENABLED
+        value: "true"
+
+  - type: keyvalue
+    name: smart-bus-cache
+    plan: free
+    region: singapore
+    maxmemoryPolicy: allkeys-lru
+    # reachable only from services in this Render account
+    ipAllowList: []
+
+databases:
+  - name: smart-bus-db
+    plan: free
+    region: singapore
+    databaseName: smartbus
+    user: smartbus
+    postgresMajorVersion: "17"

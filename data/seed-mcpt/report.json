@@ -1,0 +1,196 @@
+{
+ "missing": [],
+ "incomplete": [],
+ "stops_off_path": [
+  [
+   178,
+   1,
+   [
+    7089
+   ]
+  ],
+  [
+   106,
+   0,
+   [
+    9464
+   ]
+  ],
+  [
+   106,
+   1,
+   [
+    3533,
+    3534
+   ]
+  ],
+  [
+   119,
+   0,
+   [
+    9464
+   ]
+  ],
+  [
+   119,
+   1,
+   [
+    3533,
+    3534
+   ]
+  ]
+ ],
+ "station_moved_m": [
+  [
+   6898,
+   1020,
+   "Cây xăng Cẩm Thanh",
+   "Cây xăng Cẩm Thanh"
+  ],
+  [
+   6899,
+   1209,
+   "Trạm kiểm lâm Tắc Cá Cháy 1",
+   "Trạm kiểm lâm Tắc Cá Cháy 1"
+  ],
+  [
+   6900,
+   1251,
+   "Trạm kiểm lâm Tắc Cá Cháy 1",
+   "Trạm kiểm lâm Tắc Cá Cháy 1"
+  ],
+  [
+   6901,
+   1002,
+   "Cây xăng Cẩm Thanh",
+   "Cây xăng Cẩm Thanh"
+  ],
+  [
+   1888,
+   490,
+   "Tân Kỳ Tân Quý",
+   "Tân Kỳ Tân Quý"
+  ],
+  [
+   1898,
+   480,
+   "Tân Kỳ Tân Quý",
+   "Tân Kỳ Tân Quý"
+  ],
+  [
+   1892,
+   767,
+   "Phát Đạt",
+   "Phát Đạt"
+  ],
+  [
+   1900,
+   528,
+   "Trạm cân số 1",
+   "Trạm cân số 1"
+  ],
+  [
+   1894,
+   379,
+   "Khu phố 3 (T H P)",
+   "Khu phố 3 (T H P)"
+  ],
+  [
+   1902,
+   430,
+   "Cửa hàng Thảo Vân (Thành Vịnh)",
+   "Cửa hàng Thảo Vân (Thành Vịnh)"
+  ],
+  [
+   1923,
+   209,
+   "Vĩ Phong",
+   "Vĩ Phong"
+  ],
+  [
+   1932,
+   340,
+   "Gò Mây",
+   "Gò Mây"
+  ],
+  [
+   1934,
+   1252,
+   "Hương Quê",
+   "Hương Quê"
+  ],
+  [
+   1927,
+   249,
+   "Phú Cường",
+   "Phú Cường"
+  ],
+  [
+   1929,
+   843,
+   "Phát Đạt",
+   "Phát Đạt"
+  ],
+  [
+   1937,
+   610,
+   "Khu phố 5",
+   "Khu phố 5"
+  ],
+  [
+   1931,
+   508,
+   "Tân Kỳ Tân Quý (Hoàng Gia Phát)",
+   "Tân Kỳ Tân Quý (Hoàng Gia Phát)"
+  ],
+  [
+   2080,
+   287,
+   "Sân vận động Quận 8",
+   "Sân vận động Quận 8"
+  ],
+  [
+   3662,
+   244,
+   "Chợ Bình Khánh",
+   "Chợ Bình Khánh"
+  ]
+ ],
+ "crawled_routes": 181,
+ "kept_from_base": [
+  89,
+  110,
+  211,
+  212,
+  214,
+  360,
+  361,
+  374,
+  377,
+  378,
+  379,
+  10951,
+  10973,
+  10977
+ ],
+ "counts": {
+  "stations": 6058,
+  "routes": 195,
+  "route_stops": 14386,
+  "schedules": 21465,
+  "vehicles": 223
+ },
+ "crawl": {
+  "source": "https://buyttphcm.com.vn (businfo API)",
+  "started_at": "2026-10-11T13:24:06Z",
+  "finished_at": "2026-10-11T14:37:22Z",
+  "counts": {
+   "routes": 181,
+   "variants": 338,
+   "stops": 14049,
+   "path_points": 130232,
+   "timetables": 366,
+   "trips": 20179
+  }
+ }
+}

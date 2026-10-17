@@ -1,0 +1,12 @@
+# Context of the web image (docker build -f frontend/Dockerfile .): only frontend/ and nginx/ are used.
+**/node_modules
+archive
+archive.zip
+bigdata
+**/dist
+backend
+ml
+tools
+.git
+.github
+*.md

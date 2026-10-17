@@ -1,0 +1,63 @@
+
+> smart-bus-frontend@0.1.0 test
+> vitest run
+
+
+ RUN  v5.0.3 C:/Users/thar/Downloads/HCMUT/Smart System/Project/smart-bus-app/frontend
+
+ ❯ src/pages/auth/auth.test.tsx (6 tests | 1 failed) 940ms
+   ❯ Estimate (BR-03, BR-05, BR-06) (1)
+     × shows minutes, arrival and the unavailable state 15ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/pages/auth/auth.test.tsx > Estimate (BR-03, BR-05, BR-06) > shows minutes, arrival and the unavailable state
+TestingLibraryElementError: Unable to find an element with the text: 10:42. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+<body>
+  <div>
+    <span
+      class="row"
+      style="gap: 6px; flex-wrap: wrap;"
+    >
+      <span
+        class="minutes"
+      >
+        <b>
+          7
+        </b>
+        <span>
+          phút
+        </span>
+      </span>
+      <span
+        class="mono muted"
+        style="font-size: 13px;"
+      >
+        Đến 
+        10:42
+      </span>
+    </span>
+  </div>
+</body>
+ ❯ Object.getElementError node_modules/@testing-library/dom/dist/config.js:37:19
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:76:38
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:52:17
+ ❯ node_modules/@testing-library/dom/dist/query-helpers.js:95:19
+ ❯ src/pages/auth/auth.test.tsx:102:19
+    100|     const { rerender } = render(<Estimate state="MINUTES" minutes={7} …
+    101|     expect(screen.getByText("7")).toBeInTheDocument();
+    102|     expect(screen.getByText("10:42")).toBeInTheDocument();
+       |                   ^
+    103|     rerender(<Estimate state="ARRIVING" minutes={0} eta={null} />);
+    104|     expect(screen.getByText("Xe sắp đến")).toBeInTheDocument();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 5 passed (6)
+      Tests  1 failed | 23 passed (24)
+   Start at  09:41:58
+   Duration  49.03s (environment 79%, setup 16%, tests 2%, import 2%, transform 1%)
+

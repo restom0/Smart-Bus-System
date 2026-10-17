@@ -1,0 +1,185 @@
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.toggle {
+  display: inline-grid;
+  grid-auto-flow: column;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--ground);
+}
+
+.toggleButton {
+  height: 36px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.toggleActive {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-1);
+}
+
+.errorDot {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stopHead,
+.stopRow {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) 36px;
+  gap: 10px;
+  align-items: center;
+}
+
+.stopHead {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.stopItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.seq {
+  text-align: center;
+  font-family: var(--mono);
+  padding: 0 6px;
+}
+
+.remove {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.remove:hover {
+  background: var(--ground);
+  color: var(--danger);
+}
+
+.addStop {
+  align-self: flex-start;
+  border: 1px dashed var(--primary);
+  background: var(--surface);
+  color: var(--primary);
+}
+
+.picker {
+  position: relative;
+  min-width: 0;
+}
+
+.pickerButton {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  font-size: 14px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.pickerButton[aria-invalid="true"] {
+  border: 2px solid var(--danger);
+}
+
+.pickerName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.placeholder {
+  color: var(--subtle);
+}
+
+.options {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-2);
+}
+
+.option {
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.option:hover,
+.option:focus-visible {
+  background: var(--primary-soft);
+}
+
+.optionMeta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 599px) {
+  .grid2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stopHead,
+  .stopRow {
+    grid-template-columns: 52px minmax(0, 1fr) 32px;
+    gap: 8px;
+  }
+}

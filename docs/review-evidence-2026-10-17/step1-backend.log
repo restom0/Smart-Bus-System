@@ -1,0 +1,198 @@
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ----------------< vn.hcmut.smartbus:smart-bus-backend >-----------------
+[INFO] Building Smart Bus App backend 0.1.0
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ smart-bus-backend ---
+[INFO] Copying 1 resource from src\main\resources to target\classes
+[INFO] Copying 7 resources from src\main\resources to target\classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ smart-bus-backend ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 90 source files with javac [debug parameters release 25] to target\classes
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ smart-bus-backend ---
+[INFO] Copying 9 resources from src\test\resources to target\test-classes
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ smart-bus-backend ---
+[INFO] Recompiling the module because of changed dependency.
+[INFO] Compiling 11 source files with javac [debug parameters release 25] to target\test-classes
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ smart-bus-backend ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] 
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running vn.hcmut.smartbus.AdminApiTest
+09:42:15.251 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [vn.hcmut.smartbus.AdminApiTest]: AdminApiTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+09:42:15.571 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration vn.hcmut.smartbus.SmartBusApplication for test class vn.hcmut.smartbus.AdminApiTest
+09:42:15.776 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [vn.hcmut.smartbus.AdminApiTest]: AdminApiTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+09:42:15.778 [main] INFO org.springframework.test.context.support.AnnotationConfigContextLoaderUtils -- Could not detect default configuration classes for test class [vn.hcmut.smartbus.support.ApiTestSupport]: ApiTestSupport does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+09:42:15.784 [main] INFO org.springframework.boot.test.context.SpringBootTestContextBootstrapper -- Found @SpringBootConfiguration vn.hcmut.smartbus.SmartBusApplication for test class vn.hcmut.smartbus.AdminApiTest
+09:42:15.978 [main] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- Detected a Windows x86_64 system
+09:42:15.980 [main] INFO io.zonky.test.db.postgres.embedded.DefaultPostgresBinaryResolver -- Detected distribution: 'Unknown'
+09:42:15.983 [main] INFO io.zonky.test.db.postgres.embedded.DefaultPostgresBinaryResolver -- System specific postgres binaries found: 'postgres-windows-x86_64.txz'
+09:42:16.118 [main] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- Postgres binaries at C:\Users\thar\AppData\Local\Temp\embedded-pg\PG-8924db7749885a572758b45038ccbf89
+09:42:18.243 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- The files belonging to this database system will be owned by user "thar".
+09:42:18.244 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- This user must also own the server process.
+09:42:18.244 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 
+09:42:18.470 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- The database cluster will be initialized with locale "English_United States.1252".
+09:42:18.471 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- The default text search configuration will be set to "english".
+09:42:18.471 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 
+09:42:18.471 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- Data page checksums are disabled.
+09:42:18.471 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 
+09:42:18.471 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- fixing permissions on existing directory C:/Users/thar/AppData/Local/Temp/epg16307141363851983327 ... ok
+09:42:18.476 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- creating subdirectories ... ok
+09:42:18.477 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- selecting dynamic shared memory implementation ... windows
+09:42:18.586 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- selecting default "max_connections" ... 100
+09:42:18.684 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- selecting default "shared_buffers" ... 128MB
+09:42:18.718 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- selecting default time zone ... Asia/Bangkok
+09:42:18.723 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- creating configuration files ... ok
+09:42:20.460 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- running bootstrap script ... ok
+09:42:25.762 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- performing post-bootstrap initialization ... ok
+09:42:37.411 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- syncing data to disk ... ok
+09:42:37.412 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 
+09:42:37.412 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- Success. You can now start the database server using:
+09:42:37.412 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 
+09:42:37.412 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres --     ^"C^:^\Users^\thar^\AppData^\Local^\Temp^\embedded^-pg^\PG^-8924db7749885a572758b45038ccbf89^\bin^\pg^_ctl^" -D ^"C^:^\Users^\thar^\AppData^\Local^\Temp^\epg16307141363851983327^" -l logfile start
+09:42:37.413 [initdb:pid(21708)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 
+09:42:37.417 [main] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- c59c5518-efde-41b6-ada1-104b4ec106d7 initdb completed in 00:00:21.293
+09:42:37.438 [main] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- c59c5518-efde-41b6-ada1-104b4ec106d7 postmaster started as Process[pid=21224, exitValue="not exited"] on port 63316.  Waiting up to PT10S for server startup to finish.
+09:42:37.770 [postgres:pid(21224)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- waiting for server to start....2026-10-17 09:42:37.770 +07 [25216] LOG:  starting PostgreSQL 17.11 on x86_64-windows, compiled by msvc-19.44.35228, 64-bit
+09:42:37.776 [postgres:pid(21224)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 2026-10-17 09:42:37.777 +07 [25216] LOG:  listening on IPv6 address "::1", port 63316
+09:42:37.776 [postgres:pid(21224)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 2026-10-17 09:42:37.777 +07 [25216] LOG:  listening on IPv4 address "127.0.0.1", port 63316
+09:42:37.919 [postgres:pid(21224)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 2026-10-17 09:42:37.920 +07 [43624] LOG:  database system was shut down at 2026-10-17 09:42:25 +07
+09:42:37.978 [postgres:pid(21224)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 2026-10-17 09:42:37.978 +07 [25216] LOG:  database system is ready to accept connections
+09:42:37.984 [postgres:pid(21224)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- 2026-10-17 09:42:37.985 +07 [22524] FATAL:  the database system is starting up
+09:42:38.087 [postgres:pid(21224)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres --  done
+09:42:38.087 [postgres:pid(21224)] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- server started
+09:42:38.306 [main] INFO io.zonky.test.db.postgres.embedded.EmbeddedPostgres -- c59c5518-efde-41b6-ada1-104b4ec106d7 postmaster startup finished in 00:00:00.878
+
+  .   ____          _            __ _ _
+ /\\ / ___'_ __ _ _(_)_ __  __ _ \ \ \ \
+( ( )\___ | '_ | '_| | '_ \/ _` | \ \ \ \
+ \\/  ___)| |_)| | | | | || (_| |  ) ) ) )
+  '  |____| .__|_| |_|_| |_\__, | / / / /
+ =========|_|==============|___/=/_/_/_/
+
+ :: Spring Boot ::                (v4.1.1)
+
+2026-10-17T09:42:39.069+07:00  INFO 36660 --- [smart-bus-backend] [           main] vn.hcmut.smartbus.AdminApiTest           : Starting AdminApiTest using Java 25.0.4.1 with PID 36660 (started by thar in C:\Users\thar\Downloads\HCMUT\Smart System\Project\smart-bus-app\backend)
+2026-10-17T09:42:39.070+07:00  INFO 36660 --- [smart-bus-backend] [           main] vn.hcmut.smartbus.AdminApiTest           : The following 1 profile is active: "test"
+2026-10-17T09:42:41.576+07:00  INFO 36660 --- [smart-bus-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
+2026-10-17T09:42:41.581+07:00  INFO 36660 --- [smart-bus-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data JPA repositories in DEFAULT mode.
+2026-10-17T09:42:41.989+07:00  INFO 36660 --- [smart-bus-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 388 ms. Found 12 JPA repository interfaces.
+2026-10-17T09:42:42.029+07:00  INFO 36660 --- [smart-bus-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Multiple Spring Data modules found, entering strict repository configuration mode
+2026-10-17T09:42:42.031+07:00  INFO 36660 --- [smart-bus-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Bootstrapping Spring Data Redis repositories in DEFAULT mode.
+2026-10-17T09:42:42.073+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.auth.UserAccountRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.073+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.evaluation.EvaluationJobRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.073+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.evaluation.TestSetRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.073+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.imports.ImportErrorRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.073+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.imports.ImportJobRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.075+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.model.ModelActivationRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.075+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.model.ModelVersionRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.075+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.transit.RouteRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.075+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.transit.RouteScheduleRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.075+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.transit.RouteStopRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.075+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.transit.StationRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.075+07:00  INFO 36660 --- [smart-bus-backend] [           main] .RepositoryConfigurationExtensionSupport : Spring Data Redis - Could not safely identify store assignment for repository candidate interface vn.hcmut.smartbus.transit.VehicleRepository; If you want this repository to be a Redis repository, consider annotating your entities with one of these annotations: org.springframework.data.redis.core.RedisHash (preferred), or consider extending one of the following types with your repository: org.springframework.data.keyvalue.repository.KeyValueRepository
+2026-10-17T09:42:42.075+07:00  INFO 36660 --- [smart-bus-backend] [           main] .s.d.r.c.RepositoryConfigurationDelegate : Finished Spring Data repository scanning in 17 ms. Found 0 Redis repository interfaces.
+2026-10-17T09:42:44.212+07:00  INFO 36660 --- [smart-bus-backend] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Starting...
+2026-10-17T09:42:44.401+07:00  INFO 36660 --- [smart-bus-backend] [           main] com.zaxxer.hikari.pool.HikariPool        : HikariPool-1 - Added connection org.postgresql.jdbc.PgConnection@57ed02e6
+2026-10-17T09:42:44.405+07:00  INFO 36660 --- [smart-bus-backend] [           main] com.zaxxer.hikari.HikariDataSource       : HikariPool-1 - Start completed.
+2026-10-17T09:42:44.458+07:00  INFO 36660 --- [smart-bus-backend] [           main] org.flywaydb.core.FlywayExecutor         : Database: jdbc:postgresql://localhost:63316/postgres?user=postgres (PostgreSQL 17.11)
+2026-10-17T09:42:44.632+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Schema history table "public"."flyway_schema_history" does not exist yet
+2026-10-17T09:42:44.640+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 3 migrations (execution time 00:00.065s)
+2026-10-17T09:42:44.668+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.f.c.i.s.JdbcTableSchemaHistory         : Creating Schema History table "public"."flyway_schema_history" ...
+2026-10-17T09:42:44.749+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.f.core.internal.command.DbMigrate      : Current version of schema "public": << Empty Schema >>
+2026-10-17T09:42:44.821+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "1 - init schema"
+2026-10-17T09:42:45.048+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "2 - Seed legacy transit"
+2026-10-17T09:42:47.754+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.f.core.internal.command.DbMigrate      : Migrating schema "public" to version "3 - Station code"
+2026-10-17T09:42:48.326+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.f.core.internal.command.DbMigrate      : Successfully applied 3 migrations to schema "public", now at version v3 (execution time 00:03.457s)
+2026-10-17T09:42:48.643+07:00  INFO 36660 --- [smart-bus-backend] [           main] org.hibernate.orm.jpa                    : HHH008540: Processing PersistenceUnitInfo [name: default]
+2026-10-17T09:42:48.850+07:00  INFO 36660 --- [smart-bus-backend] [           main] org.hibernate.orm.core                   : HHH000001: Hibernate ORM core version 7.4.5.Final
+2026-10-17T09:42:50.302+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.s.o.j.p.SpringPersistenceUnitInfo      : No LoadTimeWeaver setup: ignoring JPA class transformer
+2026-10-17T09:42:50.607+07:00  INFO 36660 --- [smart-bus-backend] [           main] org.hibernate.orm.connections.pooling    : HHH10001005: Database info:
+	Database JDBC URL [jdbc:postgresql://localhost:63316/postgres?user=postgres]
+	Database driver: PostgreSQL JDBC Driver
+	Database dialect: PostgreSQLDialect
+	Database version: 17.11
+	Default catalog/schema: postgres/public
+	Autocommit mode: undefined/unknown
+	Isolation level: READ_COMMITTED [default READ_COMMITTED]
+	JDBC fetch size: none
+	Pool: DataSourceConnectionProvider
+	Minimum pool size: undefined/unknown
+	Maximum pool size: undefined/unknown
+2026-10-17T09:42:53.336+07:00  INFO 36660 --- [smart-bus-backend] [           main] org.hibernate.orm.core                   : HHH000489: No JTA platform available (set 'hibernate.transaction.jta.platform' to enable JTA platform integration)
+2026-10-17T09:42:53.354+07:00  INFO 36660 --- [smart-bus-backend] [           main] j.LocalContainerEntityManagerFactoryBean : Initialized JPA EntityManagerFactory for persistence unit 'default'
+2026-10-17T09:42:53.545+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.s.d.j.r.query.QueryEnhancerFactories   : Hibernate is in classpath; If applicable, HQL parser will be used.
+2026-10-17T09:43:01.017+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.s.b.t.m.w.SpringBootMockServletContext : Initializing Spring TestDispatcherServlet ''
+2026-10-17T09:43:01.017+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Initializing Servlet ''
+2026-10-17T09:43:01.046+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.s.b.a.e.web.EndpointLinksResolver      : Exposing 2 endpoints beneath base path '/actuator'
+2026-10-17T09:43:01.059+07:00  INFO 36660 --- [smart-bus-backend] [           main] o.s.t.web.servlet.TestDispatcherServlet  : Completed initialization in 42 ms
+2026-10-17T09:43:01.425+07:00  INFO 36660 --- [smart-bus-backend] [           main] vn.hcmut.smartbus.AdminApiTest           : Started AdminApiTest in 23.03 seconds (process running for 47.679)
+2026-10-17T09:43:02.004+07:00  INFO 36660 --- [smart-bus-backend] [           main] v.hcmut.smartbus.auth.AccountBootstrap   : Created ADMIN account 'admin'
+2026-10-17T09:43:02.123+07:00  INFO 36660 --- [smart-bus-backend] [           main] v.hcmut.smartbus.auth.AccountBootstrap   : Created DATA_SCIENTIST account 'scientist'
+2026-10-17T09:43:02.138+07:00  WARN 36660 --- [smart-bus-backend] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /v3/api-docs endpoint is enabled by default. To disable it in production, set the property 'springdoc.api-docs.enabled=false'
+2026-10-17T09:43:02.138+07:00  WARN 36660 --- [smart-bus-backend] [           main] o.s.core.events.SpringDocAppInitializer  : SpringDoc /swagger-ui.html endpoint is enabled by default. To disable it in production, set the property 'springdoc.swagger-ui.enabled=false'
+Mockito is currently self-attaching to enable the inline-mock-maker. This will no longer work in future releases of the JDK. Please add Mockito as an agent to your build as described in Mockito's documentation: https://javadoc.io/doc/org.mockito/mockito-core/latest/org.mockito/org/mockito/Mockito.html#0.3
+OpenJDK 64-Bit Server VM warning: Sharing is only supported for boot loader classes because bootstrap classpath has been appended
+WARNING: A Java agent has been loaded dynamically (C:\Users\thar\.m2\repository\net\bytebuddy\byte-buddy-agent\1.18.11\byte-buddy-agent-1.18.11.jar)
+WARNING: If a serviceability tool is in use, please run with -XX:+EnableDynamicAgentLoading to hide this warning
+WARNING: If a serviceability tool is not in use, please run with -Djdk.instrument.traceUsage for more information
+WARNING: Dynamic loading of agents will be disallowed by default in a future release
+[INFO] Tests run: 17, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 52.64 s -- in vn.hcmut.smartbus.AdminApiTest
+[INFO] Running vn.hcmut.smartbus.common.CommonUtilitiesTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.044 s -- in vn.hcmut.smartbus.common.CommonUtilitiesTest
+[INFO] Running vn.hcmut.smartbus.evaluation.BaselineMethodsTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.008 s -- in vn.hcmut.smartbus.evaluation.BaselineMethodsTest
+[INFO] Running vn.hcmut.smartbus.InputLimitsApiTest
+2026-10-17T09:43:07.627+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.InputLimitsApiTest]: InputLimitsApiTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:07.633+07:00  INFO 36660 --- [smart-bus-backend] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration vn.hcmut.smartbus.SmartBusApplication for test class vn.hcmut.smartbus.InputLimitsApiTest
+2026-10-17T09:43:07.635+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.InputLimitsApiTest]: InputLimitsApiTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:07.635+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.support.ApiTestSupport]: ApiTestSupport does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:07.639+07:00  INFO 36660 --- [smart-bus-backend] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration vn.hcmut.smartbus.SmartBusApplication for test class vn.hcmut.smartbus.InputLimitsApiTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.095 s -- in vn.hcmut.smartbus.InputLimitsApiTest
+[INFO] Running vn.hcmut.smartbus.model.OnnxStructureTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.062 s -- in vn.hcmut.smartbus.model.OnnxStructureTest
+[INFO] Running vn.hcmut.smartbus.ModelLifecycleApiTest
+2026-10-17T09:43:09.787+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.ModelLifecycleApiTest]: ModelLifecycleApiTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:09.789+07:00  INFO 36660 --- [smart-bus-backend] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration vn.hcmut.smartbus.SmartBusApplication for test class vn.hcmut.smartbus.ModelLifecycleApiTest
+2026-10-17T09:43:09.791+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.ModelLifecycleApiTest]: ModelLifecycleApiTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:09.792+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.support.ApiTestSupport]: ApiTestSupport does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:09.795+07:00  INFO 36660 --- [smart-bus-backend] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration vn.hcmut.smartbus.SmartBusApplication for test class vn.hcmut.smartbus.ModelLifecycleApiTest
+2026-10-17T09:43:12.139+07:00  INFO 36660 --- [smart-bus-backend] [           main] v.h.s.prediction.ActiveModelProvider     : Serving model rf-fixture
+[INFO] Tests run: 20, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 6.394 s -- in vn.hcmut.smartbus.ModelLifecycleApiTest
+[INFO] Running vn.hcmut.smartbus.prediction.ModelLeaseTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.054 s -- in vn.hcmut.smartbus.prediction.ModelLeaseTest
+[INFO] Running vn.hcmut.smartbus.prediction.PredictionRulesTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.012 s -- in vn.hcmut.smartbus.prediction.PredictionRulesTest
+[INFO] Running vn.hcmut.smartbus.TransitApiTest
+2026-10-17T09:43:16.250+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.TransitApiTest]: TransitApiTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:16.252+07:00  INFO 36660 --- [smart-bus-backend] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration vn.hcmut.smartbus.SmartBusApplication for test class vn.hcmut.smartbus.TransitApiTest
+2026-10-17T09:43:16.252+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.TransitApiTest]: TransitApiTest does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:16.253+07:00  INFO 36660 --- [smart-bus-backend] [           main] t.c.s.AnnotationConfigContextLoaderUtils : Could not detect default configuration classes for test class [vn.hcmut.smartbus.support.ApiTestSupport]: ApiTestSupport does not declare any static, non-private, non-final, nested classes annotated with @Configuration.
+2026-10-17T09:43:16.254+07:00  INFO 36660 --- [smart-bus-backend] [           main] .b.t.c.SpringBootTestContextBootstrapper : Found @SpringBootConfiguration vn.hcmut.smartbus.SmartBusApplication for test class vn.hcmut.smartbus.TransitApiTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.506 s -- in vn.hcmut.smartbus.TransitApiTest
+[INFO] 
+[INFO] Results:
+[INFO] 
+[INFO] Tests run: 65, Failures: 0, Errors: 0, Skipped: 0
+[INFO] 
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ smart-bus-backend ---
+[INFO] Building jar: C:\Users\thar\Downloads\HCMUT\Smart System\Project\smart-bus-app\backend\target\smart-bus-backend.jar
+[INFO] 
+[INFO] --- spring-boot:4.1.1:repackage (repackage) @ smart-bus-backend ---
+[INFO] Replacing main artifact C:\Users\thar\Downloads\HCMUT\Smart System\Project\smart-bus-app\backend\target\smart-bus-backend.jar with repackaged archive, adding nested dependencies in BOOT-INF/.
+[INFO] The original artifact has been renamed to C:\Users\thar\Downloads\HCMUT\Smart System\Project\smart-bus-app\backend\target\smart-bus-backend.jar.original
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  01:22 min
+[INFO] Finished at: 2026-10-17T09:43:21+07:00
+[INFO] ------------------------------------------------------------------------

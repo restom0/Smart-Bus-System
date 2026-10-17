@@ -1,0 +1,317 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { api } from "./api";
+import type {
+  ActivationRow,
+  AdminRouteDetail,
+  AdminRouteRow,
+  AdminStationRow,
+  Comparison,
+  ImportDetail,
+  ImportRow,
+  JobRow,
+  ModelImportResult,
+  ModelSummary,
+  RouteForm,
+  StationReferences,
+  TestSetDetail,
+  TestSetImportOutcome,
+  TestSetSummary,
+} from "./types";
+
+/** Evaluation jobs run in the background (FR-12), so screens that show them poll fast while any job is unfinished. */
+const JOB_POLL_MS = 4_000;
+/** Uploads and test sets from another session show up without a reload, also when nothing is running here. */
+const DISCOVERY_POLL_MS = 30_000;
+
+export function pollInterval(openWork: boolean): number {
+  return openWork ? JOB_POLL_MS : DISCOVERY_POLL_MS;
+}
+
+export interface StationFormValues {
+  code: string;
+  name: string;
+  address: string;
+  lat: number | null;
+  lng: number | null;
+}
+
+export function useAdminRoutes(query: string) {
+  return useQuery({
+    queryKey: ["admin", "routes", query],
+    queryFn: () => api<AdminRouteRow[]>(`/api/v1/admin/routes?q=${encodeURIComponent(query)}`),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useAdminRoute(routeId: number | undefined) {
+  return useQuery({
+    queryKey: ["admin", "route", routeId],
+    queryFn: () => api<AdminRouteDetail>(`/api/v1/admin/routes/${routeId}`),
+    enabled: routeId !== undefined && !Number.isNaN(routeId),
+  });
+}
+
+export function useAdminStations(query: string, enabled = true) {
+  return useQuery({
+    queryKey: ["admin", "stations", query],
+    queryFn: () => api<AdminStationRow[]>(`/api/v1/admin/stations?q=${encodeURIComponent(query)}`),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function useStationReferences(stationId: number | null) {
+  return useQuery({
+    queryKey: ["admin", "station-references", stationId],
+    queryFn: () => api<StationReferences>(`/api/v1/admin/stations/${stationId}/references`),
+    enabled: stationId !== null,
+  });
+}
+
+/** After any transit edit the public screens must show the new data (UC-04 postcondition). */
+function useInvalidateTransit() {
+  const client = useQueryClient();
+  return () => {
+    void client.invalidateQueries({ queryKey: ["admin"] });
+    for (const key of ["route", "route-search", "station", "station-search", "station-markers", "station-arrivals"]) {
+      void client.invalidateQueries({ queryKey: [key] });
+    }
+  };
+}
+
+export function useSaveRoute(routeId: number | undefined) {
+  const invalidate = useInvalidateTransit();
+  return useMutation({
+    mutationFn: (form: RouteForm) =>
+      api<{ id: number }>(routeId ? `/api/v1/admin/routes/${routeId}` : "/api/v1/admin/routes", {
+        method: routeId ? "PUT" : "POST",
+        body: form,
+      }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSetRouteStatus() {
+  const invalidate = useInvalidateTransit();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) =>
+      api<{ id: number }>(`/api/v1/admin/routes/${id}/${active ? "activate" : "deactivate"}`, { method: "POST" }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSaveStation(stationId: number | null) {
+  const invalidate = useInvalidateTransit();
+  return useMutation({
+    mutationFn: (form: StationFormValues) =>
+      api<{ id: number }>(stationId ? `/api/v1/admin/stations/${stationId}` : "/api/v1/admin/stations", {
+        method: stationId ? "PUT" : "POST",
+        body: form,
+      }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useSetStationStatus() {
+  const invalidate = useInvalidateTransit();
+  return useMutation({
+    mutationFn: ({ id, active }: { id: number; active: boolean }) =>
+      api<{ id: number }>(`/api/v1/admin/stations/${id}/${active ? "activate" : "deactivate"}`, { method: "POST" }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useImports() {
+  return useQuery({
+    queryKey: ["admin", "imports"],
+    queryFn: () => api<ImportRow[]>("/api/v1/admin/imports"),
+  });
+}
+
+export function useImportDetail(importId: number | null, page = 0) {
+  return useQuery({
+    queryKey: ["admin", "import", importId, page],
+    queryFn: () => api<ImportDetail>(`/api/v1/admin/imports/${importId}?page=${page}`),
+    enabled: importId !== null,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useImportStations() {
+  const invalidate = useInvalidateTransit();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return api<ImportRow>("/api/v1/admin/imports/stations", { form });
+    },
+    onSuccess: invalidate,
+  });
+}
+
+// Test sets (UC-11, Admin)
+
+export function useAdminTestSets() {
+  return useQuery({
+    queryKey: ["admin", "test-sets"],
+    queryFn: () => api<TestSetSummary[]>("/api/v1/admin/test-sets"),
+  });
+}
+
+export function useTestSetDetail(testSetId: number | undefined) {
+  return useQuery({
+    queryKey: ["admin", "test-set", testSetId],
+    queryFn: () => api<TestSetDetail>(`/api/v1/admin/test-sets/${testSetId}`),
+    enabled: testSetId !== undefined && !Number.isNaN(testSetId),
+    refetchInterval: (query) =>
+      pollInterval(query.state.data?.evaluations.some((job) => job.status === "QUEUED" || job.status === "RUNNING") ?? false),
+  });
+}
+
+export interface TestSetUpload {
+  file: File;
+  code: string;
+  version: number;
+  source: string;
+}
+
+export function useImportTestSet() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ file, code, version, source }: TestSetUpload) => {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("code", code);
+      form.append("version", String(version));
+      form.append("source", source);
+      return api<TestSetImportOutcome>("/api/v1/admin/test-sets", { form, acceptStatuses: [422] });
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["admin"] });
+      void client.invalidateQueries({ queryKey: ["evaluation"] });
+    },
+  });
+}
+
+export function useMakeTestSetCurrent() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (testSetId: number) =>
+      api<TestSetSummary>(`/api/v1/admin/test-sets/${testSetId}/current`, { method: "POST" }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["admin"] });
+      void client.invalidateQueries({ queryKey: ["evaluation"] });
+      void client.invalidateQueries({ queryKey: ["models"] });
+    },
+  });
+}
+
+// Models and evaluation results (FR-10 to FR-12)
+
+function hasOpenWork(models: ModelSummary[] | undefined) {
+  return models?.some((model) => model.status === "PENDING_EVALUATION") ?? false;
+}
+
+export function useModels() {
+  return useQuery({
+    queryKey: ["models"],
+    queryFn: () => api<ModelSummary[]>("/api/v1/models"),
+    refetchInterval: (query) => pollInterval(hasOpenWork(query.state.data)),
+  });
+}
+
+/** Polls like useModels, so a change by another Admin shows up in both the active model and its history. */
+export function useActivations() {
+  return useQuery({
+    queryKey: ["models", "activations"],
+    queryFn: () => api<ActivationRow[]>("/api/v1/models/activations"),
+    refetchInterval: DISCOVERY_POLL_MS,
+  });
+}
+
+/** `expectedActivationId`: latest activation the Admin saw (0: none); the API answers 409 if it has changed since. */
+function guarded(path: string, expectedActivationId: number | undefined) {
+  return expectedActivationId === undefined ? path : `${path}?expectedActivationId=${expectedActivationId}`;
+}
+
+export function useModelEvaluations(modelId: number | null) {
+  return useQuery({
+    queryKey: ["models", "evaluations", modelId],
+    queryFn: () => api<JobRow[]>(`/api/v1/models/${modelId}/evaluations`),
+    enabled: modelId !== null,
+    refetchInterval: (query) =>
+      pollInterval(query.state.data?.some((job) => job.status === "QUEUED" || job.status === "RUNNING") ?? false),
+  });
+}
+
+export function useActivateModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ modelId, expectedActivationId }: { modelId: number; expectedActivationId?: number }) =>
+      api<ModelSummary>(guarded(`/api/v1/admin/models/${modelId}/activate`, expectedActivationId), { method: "POST" }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["models"] }),
+  });
+}
+
+export function useRollbackModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (expectedActivationId?: number) =>
+      api<ModelSummary>(guarded("/api/v1/admin/models/rollback", expectedActivationId), { method: "POST" }),
+    onSettled: () => client.invalidateQueries({ queryKey: ["models"] }),
+  });
+}
+
+export function useUploadModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return api<ModelImportResult>("/api/v1/ds/models", { form, acceptStatuses: [422] });
+    },
+    onSuccess: (result) => {
+      if (result.accepted) {
+        void client.invalidateQueries({ queryKey: ["models"] });
+        void client.invalidateQueries({ queryKey: ["evaluation"] });
+      }
+    },
+  });
+}
+
+export function useEvaluationTestSets() {
+  return useQuery({
+    queryKey: ["evaluation", "test-sets"],
+    queryFn: () => api<TestSetSummary[]>("/api/v1/evaluations/test-sets"),
+    refetchInterval: DISCOVERY_POLL_MS,
+  });
+}
+
+export function useCurrentTestSet() {
+  return useQuery({
+    queryKey: ["evaluation", "current"],
+    queryFn: () => api<TestSetSummary | null>("/api/v1/evaluations/test-sets/current"),
+    refetchInterval: DISCOVERY_POLL_MS,
+  });
+}
+
+export function useEvaluationJobs() {
+  return useQuery({
+    queryKey: ["evaluation", "jobs"],
+    queryFn: () => api<JobRow[]>("/api/v1/evaluations/jobs?limit=20"),
+    refetchInterval: (query) =>
+      pollInterval(query.state.data?.some((job) => job.status === "QUEUED" || job.status === "RUNNING") ?? false),
+  });
+}
+
+/** Polls fast while evaluation jobs are still open, slowly otherwise, so new results appear without a reload. */
+export function useComparison(testSetId: number | null, enabled: boolean, poll: boolean) {
+  return useQuery({
+    queryKey: ["evaluation", "comparison", testSetId],
+    queryFn: () => api<Comparison>(`/api/v1/evaluations/comparison${testSetId ? `?testSetId=${testSetId}` : ""}`),
+    enabled,
+    retry: false,
+    refetchInterval: pollInterval(poll),
+  });
+}

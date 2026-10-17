@@ -1,0 +1,42 @@
+.split {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
+  /* one row as tall as the space under the header: long panels scroll inside instead of stretching the map */
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.panel {
+  background: var(--surface);
+  border-right: 1px solid var(--line-soft);
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  min-width: 0;
+}
+
+.map {
+  min-width: 0;
+  min-height: 0;
+}
+
+@media (max-width: 900px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 320px auto;
+    flex: none;
+  }
+
+  .map {
+    order: -1;
+  }
+
+  .panel {
+    border-right: none;
+    padding: 20px 16px 32px;
+  }
+}

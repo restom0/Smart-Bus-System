@@ -1,0 +1,85 @@
+# Whole stack on one machine: PostgreSQL, Redis, Spring Boot API and nginx serving the web app.
+#   cp .env.example .env    (then set the secrets)
+#   docker compose up --build
+#   open http://localhost:8081
+# Training environment (optional): docker compose --profile ml run --rm ml train
+# Big data pipeline (optional, bigdata/README.md): docker compose --profile bigdata up -d --build
+name: smart-bus
+
+include:
+  - path: bigdata/docker-compose.yml
+    env_file: .env
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: smartbus
+      POSTGRES_USER: smartbus
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U smartbus -d smartbus"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    # cache and live vehicle positions only: nothing to persist
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backend:
+    build: ./backend
+    image: ${BACKEND_IMAGE:-smart-bus-backend:local}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: smartbus
+      DB_USER: smartbus
+      DB_PASSWORD: ${DB_PASSWORD}
+      REDIS_URL: redis://redis:6379
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?set APP_JWT_SECRET in .env}
+      APP_CORS_ALLOWED_ORIGINS: http://localhost:8081
+      APP_INGEST_API_KEY: ${APP_INGEST_API_KEY:-}
+      APP_SIMULATOR_ENABLED: ${APP_SIMULATOR_ENABLED:-true}
+      APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:-admin}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
+      APP_SCIENTIST_USERNAME: ${APP_SCIENTIST_USERNAME:-scientist}
+      APP_SCIENTIST_PASSWORD: ${APP_SCIENTIST_PASSWORD:-}
+    expose:
+      - "8080"
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: ${WEB_IMAGE:-smart-bus-web:local}
+    depends_on:
+      - backend
+    environment:
+      API_UPSTREAM: http://backend:8080
+    ports:
+      - "8081:80"
+
+  ml:
+    profiles: ["ml"]
+    build: ./ml
+    volumes:
+      - ./ml/data:/app/data
+      - ./ml/out:/app/out
+      - ./backend/src/main/resources/db/seed:/seed:ro
+
+volumes:
+  pgdata:

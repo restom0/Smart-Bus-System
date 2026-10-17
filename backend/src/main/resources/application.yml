@@ -1,0 +1,87 @@
+spring:
+  application:
+    name: smart-bus-backend
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:smartbus}
+    username: ${DB_USER:smartbus}
+    password: ${DB_PASSWORD:smartbus}
+    hikari:
+      maximum-pool-size: ${DB_POOL_SIZE:10}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate.jdbc.time_zone: UTC
+      # Timetable values are wall-clock LocalTime: read and write them as-is, never shifted by the JVM time zone.
+      hibernate.type.java_time_use_direct_jdbc: true
+  flyway:
+    locations: classpath:db/migration
+  data:
+    redis:
+      url: ${REDIS_URL:redis://localhost:6379}
+  cache:
+    type: ${CACHE_TYPE:redis}
+    redis:
+      time-to-live: 10m
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 100MB
+  threads:
+    virtual:
+      enabled: true
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  compression:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  health:
+    redis:
+      enabled: ${REDIS_HEALTH_ENABLED:true}
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+smartbus:
+  jwt:
+    # Local development only. Set APP_JWT_SECRET (>= 32 bytes) in every deployed environment.
+    secret: ${APP_JWT_SECRET:local-dev-only-secret-change-me-0123456789}
+    ttl: ${APP_JWT_TTL:PT8H}
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8081}
+  ingest:
+    api-key: ${APP_INGEST_API_KEY:}
+  positions:
+    store: ${APP_POSITION_STORE:redis}
+    stale-after: PT120S
+    retention: PT30M
+  simulator:
+    enabled: ${APP_SIMULATOR_ENABLED:false}
+    route-codes: ${APP_SIMULATOR_ROUTES:01,03,08,19,56,D4}
+    interval: PT10S
+  prediction:
+    max-minutes: 180
+    max-stops-ahead: 30
+    model-refresh: PT15S
+  evaluation:
+    poll-interval: PT5S
+  bootstrap:
+    admin-username: ${APP_ADMIN_USERNAME:}
+    admin-password: ${APP_ADMIN_PASSWORD:}
+    scientist-username: ${APP_SCIENTIST_USERNAME:}
+    scientist-password: ${APP_SCIENTIST_PASSWORD:}

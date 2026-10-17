@@ -1,0 +1,23 @@
+spring:
+  cache:
+    type: none
+management:
+  health:
+    redis:
+      enabled: false
+smartbus:
+  jwt:
+    secret: test-only-secret-0123456789-0123456789-abcdef
+  positions:
+    store: memory
+  ingest:
+    api-key: test-ingest-key
+  prediction:
+    model-refresh: PT0S
+  evaluation:
+    poll-interval: PT1H
+  bootstrap:
+    admin-username: admin
+    admin-password: admin-test-password
+    scientist-username: scientist
+    scientist-password: scientist-test-password

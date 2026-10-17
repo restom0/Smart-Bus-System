@@ -1,0 +1,178 @@
+# Big data services, included by ../docker-compose.yml and started only with the "bigdata" profile.
+#   docker compose --profile bigdata up -d --build             HDFS, Kafka, Spark, Jupyter, sensor, streaming job
+#   docker compose --profile bigdata run --rm spark-batch      Kaggle archive -> HDFS -> sensor profile, models
+# Paths are relative to this file. Web UIs: HDFS :9870, Spark :8090, streaming job :4040, Kafka UI :8085,
+# Jupyter :8888 (token JUPYTER_TOKEN, default smartbus).
+
+x-spark: &spark
+  image: ${SPARK_IMAGE:-smart-bus-spark:local}
+  build:
+    context: ..
+    dockerfile: bigdata/Dockerfile
+  profiles: ["bigdata"]
+  environment: &spark-env
+    SPARK_MASTER_URL: spark://spark-master:7077
+    LAKE_ROOT: hdfs://namenode:9000/smartbus
+    STREAM_CHECKPOINT: hdfs://namenode:9000/smartbus/checkpoints
+    KAFKA_BOOTSTRAP: kafka:9092
+    REDIS_URL: redis://redis:6379
+    # the stream serves the model the Admin activated in the web app
+    SMARTBUS_DB_DSN: postgresql://smartbus:${DB_PASSWORD:-smartbus}@postgres:5432/smartbus
+  volumes: &spark-volumes
+    - ../archive:/opt/smartbus/archive:ro      # Kaggle JSON + vehicle_route_mapping.csv, read in place
+    - ./out:/opt/smartbus/bigdata/out          # packages, test set, reports, sensor_profile.json
+
+services:
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    profiles: ["bigdata"]
+    hostname: namenode
+    environment:
+      CLUSTER_NAME: smartbus
+    env_file: hadoop.env
+    ports:
+      - "9870:9870"
+    volumes:
+      - hdfs-name:/hadoop/dfs/name
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9870/ > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    profiles: ["bigdata"]
+    hostname: datanode
+    environment:
+      SERVICE_PRECONDITION: "namenode:9870"
+    env_file: hadoop.env
+    volumes:
+      - hdfs-data:/hadoop/dfs/data
+    depends_on:
+      namenode:
+        condition: service_healthy
+
+  kafka:
+    image: apache/kafka:4.0.0
+    profiles: ["bigdata"]
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 24
+    ports:
+      - "9094:9094"                              # producers on the host: --kafka localhost:9094
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 > /dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+
+  kafka-init:
+    image: apache/kafka:4.0.0
+    profiles: ["bigdata"]
+    depends_on:
+      kafka:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for topic in bus.gps.raw:6 bus.gps.matched:6 bus.eta.predictions:6 bus.route.stats:3; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$${topic%%:*}" --partitions "$${topic##*:}" --replication-factor 1 \
+            --config retention.ms=86400000
+        done
+    restart: "no"
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    profiles: ["bigdata"]
+    environment:
+      KAFKA_CLUSTERS_0_NAME: smartbus
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports:
+      - "8085:8080"
+    depends_on:
+      kafka:
+        condition: service_healthy
+
+  spark-master:
+    <<: *spark
+    hostname: spark-master
+    command: ["spark-class", "org.apache.spark.deploy.master.Master",
+              "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
+    ports:
+      - "8090:8080"
+
+  spark-worker:
+    <<: *spark
+    hostname: spark-worker
+    command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
+              "--cores", "${SPARK_WORKER_CORES:-6}", "--memory", "${SPARK_WORKER_MEMORY:-6g}", "--webui-port", "8081"]
+    ports:
+      - "8091:8081"
+    depends_on:
+      - spark-master
+      - datanode
+
+  # The CLI as a one-off container (never started by "up"):
+  #   docker compose --profile bigdata run --rm spark-batch                          every batch step
+  #   docker compose --profile bigdata run --rm spark-batch batch --steps trips,samples
+  #   docker compose --profile bigdata run --rm spark-batch sensor --dry-run --duration 30
+  spark-batch:
+    <<: *spark
+    profiles: ["bigdata-jobs"]
+    entrypoint: ["tini", "--", "python", "-m", "smartbus_bigdata"]
+    command: ["batch"]
+    depends_on:
+      - spark-worker
+    restart: "no"
+
+  stream:
+    <<: *spark
+    command: ["python", "-m", "smartbus_bigdata", "stream"]
+    ports:
+      - "4040:4040"                              # Spark UI of the streaming job (Structured Streaming tab)
+    depends_on:                                  # redis and postgres come from ../docker-compose.yml
+      kafka-init:
+        condition: service_completed_successfully
+      spark-worker:
+        condition: service_started
+    restart: unless-stopped
+
+  sensor:
+    <<: *spark
+    command: ["python", "-m", "smartbus_bigdata", "sensor"]
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  jupyter:
+    <<: *spark
+    command: ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser", "--allow-root",
+              "--IdentityProvider.token=${JUPYTER_TOKEN:-smartbus}", "--ServerApp.root_dir=/opt/smartbus/bigdata/notebooks"]
+    ports:
+      - "8888:8888"
+    volumes:
+      - ../archive:/opt/smartbus/archive:ro
+      - ./out:/opt/smartbus/bigdata/out
+      - ./notebooks:/opt/smartbus/bigdata/notebooks
+    depends_on:
+      - spark-worker
+
+volumes:
+  hdfs-name:
+  hdfs-data:

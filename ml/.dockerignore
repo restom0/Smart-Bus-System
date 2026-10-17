@@ -1,0 +1,5 @@
+# Context of the training image: code and config only, never the GPS data
+data/
+out/
+.pytest_cache/
+**/__pycache__

@@ -1,0 +1,144 @@
+package vn.hcmut.smartbus.transit;
+
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import vn.hcmut.smartbus.common.ApiException;
+import vn.hcmut.smartbus.common.TextNormalizer;
+import vn.hcmut.smartbus.common.geo.PolylineCodec;
+import vn.hcmut.smartbus.config.PlatformConfig;
+import vn.hcmut.smartbus.transit.RouteGeometryService.DirectionGeometry;
+import vn.hcmut.smartbus.transit.RouteGeometryService.StopOnShape;
+import vn.hcmut.smartbus.transit.TransitDtos.DirectionDetail;
+import vn.hcmut.smartbus.transit.TransitDtos.RouteDetail;
+import vn.hcmut.smartbus.transit.TransitDtos.RouteSummary;
+import vn.hcmut.smartbus.transit.TransitDtos.StationDetail;
+import vn.hcmut.smartbus.transit.TransitDtos.StationMarker;
+import vn.hcmut.smartbus.transit.TransitDtos.StationRoute;
+import vn.hcmut.smartbus.transit.TransitDtos.StationSummary;
+import vn.hcmut.smartbus.transit.TransitDtos.StopItem;
+
+/** Public lookups: FR-01 map, FR-02/FR-03 search, FR-04 route detail, FR-05 station detail. */
+@Service
+@Transactional(readOnly = true)
+public class TransitQueryService {
+
+    /** FR-02, FR-03: at most 20 results. */
+    public static final int MAX_RESULTS = 20;
+    private static final DateTimeFormatter HH_MM = DateTimeFormatter.ofPattern("HH:mm");
+
+    private final RouteRepository routes;
+    private final StationRepository stations;
+    private final RouteStopRepository routeStops;
+    private final RouteScheduleRepository schedules;
+    private final RouteGeometryService geometry;
+
+    public TransitQueryService(RouteRepository routes, StationRepository stations, RouteStopRepository routeStops,
+            RouteScheduleRepository schedules, RouteGeometryService geometry) {
+        this.routes = routes;
+        this.stations = stations;
+        this.routeStops = routeStops;
+        this.schedules = schedules;
+        this.geometry = geometry;
+    }
+
+    public List<RouteSummary> searchRoutes(String query) {
+        String key = TextNormalizer.searchKey(query);
+        return routes.searchActive(key, PageRequest.of(0, MAX_RESULTS)).stream()
+                .map(route -> new RouteSummary(route.getId(), route.getCode(), route.getName(),
+                        format(route.getOperatingStart()), format(route.getOperatingEnd()), route.getTicketPrice()))
+                .toList();
+    }
+
+    public List<StationSummary> searchStations(String query) {
+        String key = TextNormalizer.searchKey(query);
+        return stations.searchActive(key, PageRequest.of(0, MAX_RESULTS)).stream()
+                .map(station -> new StationSummary(station.getId(), station.getName(), station.getAddress(),
+                        station.getLat(), station.getLng()))
+                .toList();
+    }
+
+    @Cacheable(PlatformConfig.STATION_MARKERS_CACHE)
+    public List<StationMarker> stationMarkers() {
+        return stations.findByStatus(RecordStatus.ACTIVE).stream()
+                .map(station -> new StationMarker(station.getId(), station.getName(), station.getLat(),
+                        station.getLng()))
+                .collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    @Cacheable(value = PlatformConfig.ROUTE_DETAIL_CACHE, key = "#routeId")
+    public RouteDetail routeDetail(long routeId) {
+        Route route = activeRoute(routeId);
+        Map<Integer, List<String>> departures = schedules.findByRouteIdOrderByDirectionAscDepartureTimeAsc(routeId)
+                .stream()
+                .collect(Collectors.groupingBy(RouteSchedule::getDirection,
+                        Collectors.mapping(schedule -> format(schedule.getDepartureTime()), Collectors.toList())));
+        List<DirectionDetail> directions = new ArrayList<>();
+        for (int direction : new int[] {Direction.OUTBOUND, Direction.INBOUND}) {
+            geometry.get(routeId, direction).ifPresent(shape -> directions.add(
+                    toDirection(shape, departures.getOrDefault(direction, List.of()))));
+        }
+        return new RouteDetail(route.getId(), route.getCode(), route.getName(), route.getRouteType(),
+                route.getOperatorName(), route.getTicketPrice(), route.getDistanceM(), route.getTripMinutes(),
+                route.getHeadway(), format(route.getOperatingStart()), format(route.getOperatingEnd()),
+                route.getColor(), directions);
+    }
+
+    @Cacheable(value = PlatformConfig.STATION_DETAIL_CACHE, key = "#stationId")
+    public StationDetail stationDetail(long stationId) {
+        Station station = stations.findById(stationId).filter(Station::isActive)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy trạm"));
+        List<RouteStop> stops = routeStops.findByStationIdOrderByRouteIdAscDirectionAsc(stationId);
+        Map<Long, Route> routeById = routes.findAllById(stops.stream().map(RouteStop::getRouteId).distinct().toList())
+                .stream().filter(Route::isActive)
+                .collect(Collectors.toMap(Route::getId, Function.identity()));
+        List<StationRoute> passing = new ArrayList<>();
+        for (RouteStop stop : stops) {
+            Route route = routeById.get(stop.getRouteId());
+            if (route == null) {
+                continue;
+            }
+            String headsign = geometry.get(route.getId(), stop.getDirection())
+                    .map(shape -> shape.stops().getLast().name())
+                    .orElse(route.getName());
+            passing.add(new StationRoute(route.getId(), route.getCode(), route.getName(), stop.getDirection(),
+                    Direction.label(stop.getDirection()), headsign, stop.getSeq()));
+        }
+        passing.sort(Comparator.comparing((StationRoute r) -> r.code().length()).thenComparing(StationRoute::code)
+                .thenComparingInt(StationRoute::direction));
+        return new StationDetail(station.getId(), station.getName(), station.getAddress(), station.getLat(),
+                station.getLng(), passing);
+    }
+
+    public Route activeRoute(long routeId) {
+        return routes.findById(routeId).filter(Route::isActive)
+                .orElseThrow(() -> ApiException.notFound("Không tìm thấy tuyến"));
+    }
+
+    private DirectionDetail toDirection(DirectionGeometry shape, List<String> departures) {
+        List<StopItem> stops = shape.stops().stream()
+                .filter(StopOnShape::active)
+                .map(stop -> new StopItem(stop.seq(), stop.stationId(), stop.name(), stop.lat(), stop.lng(),
+                        Math.round(stop.distanceM())))
+                .toList();
+        String from = stops.isEmpty() ? "" : stops.getFirst().name();
+        String to = stops.isEmpty() ? "" : stops.getLast().name();
+        return new DirectionDetail(shape.direction(), Direction.label(shape.direction()), from, to,
+                PolylineCodec.encode(shape.shape().points()), stops, List.copyOf(departures));
+    }
+
+    private static String format(LocalTime time) {
+        return time == null ? null : HH_MM.format(time);
+    }
+}

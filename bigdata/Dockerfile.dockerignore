@@ -1,0 +1,12 @@
+# Context of the big data image (docker build -f bigdata/Dockerfile .): only these paths are sent, never
+# archive/ (34.9 GB of Kaggle JSON), node_modules or build output.
+*
+!ml/requirements.txt
+!ml/config.yaml
+!ml/smartbus_ml
+!bigdata/requirements.txt
+!bigdata/config.yaml
+!bigdata/sensor_profile.sample.json
+!bigdata/smartbus_bigdata
+!backend/src/main/resources/db/seed
+**/__pycache__
