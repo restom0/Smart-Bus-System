@@ -5,8 +5,9 @@ import pandas as pd
 from conftest import MONDAY_0815, fixes_along
 
 from smartbus_bigdata.stream.matcher import (DUPLICATE, FUTURE, MATCHED, OFF_ROUTE, OUTDATED, UNKNOWN_VEHICLE,
-                                             Position, derived_speed, ingest)
+                                             Position, ingest)
 from smartbus_ml.geo import Shape, haversine_m
+from smartbus_ml.labels import _speeds
 from smartbus_ml.transit import DirectionShape, Network, Stop
 
 
@@ -49,12 +50,15 @@ def test_skew_is_measured_and_a_clock_far_ahead_is_set_aside(network):
     assert state.ts == fixes["ts"].iat[1]
 
 
-def test_speed_is_derived_when_the_message_has_none():
-    previous = Position(1, 0, 0.0, 10.75, 106.65, 0.0, 1000)
-    lat = 10.75 + 100 / 111_195
-    assert abs(derived_speed(previous, 1010, lat, 106.65) - 36.0) < 0.1
-    assert derived_speed(previous, 1000, lat, 106.65) == 0.0
-    assert derived_speed(None, 1000, lat, 106.65) == 0.0
+def test_missing_speed_equals_batch_across_micro_batches(network):
+    fixes = fixes_along(network, 1, 0, 500, 80, 12, every_s=10)
+    fixes.loc[4, "speed_kmh"] = 110.0
+    first, previous = ingest(network, [1], fixes.head(6), None, "PLATE")
+    second, _ = ingest(network, [1], fixes.iloc[6:], previous, "PLATE")
+    accepted = pd.concat([first, second], ignore_index=True)
+    expected = _speeds(accepted["ts"].to_numpy(), accepted["dist_along"].to_numpy(), fixes["speed_kmh"].to_numpy())
+    np.testing.assert_allclose(accepted["speed_kmh"], expected)
+    assert accepted["speed_kmh"].iat[0] == 0.0 and accepted["speed_kmh"].iat[4] == 90.0
 
 
 def test_a_bus_on_several_routes_is_matched_on_the_one_it_drives(network):

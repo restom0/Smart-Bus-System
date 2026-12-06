@@ -99,7 +99,7 @@ sensor ──bus.gps.raw──► predict-eta ──► Redis smartbus:veh:*    
    - Tiến độ mọi trigger (bản ghi vào, bản ghi/giây, thời lượng, watermark, số dòng trạng thái, số dòng bị bỏ vì trễ) ghi vào `out/metrics/<truy vấn>.jsonl`.
 4. **Bảo đảm xử lý:** offset Kafka và trạng thái nằm trong checkpoint nên micro-batch lỗi được chạy lại. Parquet của mỗi micro-batch ghi vào phân vùng `(date, batch_id)` và chạy lại thì ghi đè đúng phân vùng đó; Redis giữ vị trí mới nhất; bản ghi Kafka mang `event_id` (`xe:thời điểm[:mô hình]`) hoặc `stats_id` (`tuyến:lượt:đầu cửa sổ`) để bên đọc bỏ bản lặp. Tức là đúng một lần với HDFS và Redis, ít nhất một lần kèm khóa khử trùng với Kafka.
 5. **Mô hình:** đọc bảng `model_activation`/`model_artifact` của PostgreSQL mỗi 15 giây như `ActiveModelProvider`; Admin kích hoạt phiên bản khác trên web thì job đổi theo. Không có cơ sở dữ liệu thì dùng gói `.zip` ở `stream.model_package`.
-6. **Web app:** backend đọc vị trí từ Redis, nên bản đồ xe, dự đoán theo trạm và theo xe chạy trên dữ liệu Kafka mà không sửa backend. Tắt xe mô phỏng của backend (`APP_SIMULATOR_ENABLED=false`) để chỉ thấy xe từ luồng này. Mã xe Kaggle hiển thị bằng 12 ký tự đầu.
+6. **Web app:** ở chế độ `APP_STREAMING_ETA_ENABLED=true`, backend đọc vị trí và snapshot ETA từ Redis, không chạy lại ONNX cho API live. Tắt simulator Java (`APP_SIMULATOR_ENABLED=false`) để tránh hai nguồn ghi vị trí. Mã xe Kaggle hiển thị bằng 12 ký tự đầu.
 
 Message trên `bus.eta.predictions`:
 
@@ -161,7 +161,7 @@ Cần Docker Engine (trong WSL: thêm user vào group `docker` hoặc dùng `sud
 cp .env.example .env
 ```
 
-Đặt `DB_PASSWORD`, `APP_JWT_SECRET`, mật khẩu Admin và Data Scientist, và `APP_SIMULATOR_ENABLED=false` trong `.env`.
+Đặt `DB_PASSWORD`, `APP_JWT_SECRET` và mật khẩu Admin/Data Scientist trong `.env`. Để web app đọc ETA do Spark ghi, đặt `APP_STREAMING_ETA_ENABLED=true` và `APP_SIMULATOR_ENABLED=false`.
 
 ```bash
 docker compose --profile bigdata up -d --build
@@ -187,7 +187,57 @@ Sau bước `train`: Admin nhập `bigdata/out/testset/test-hcm-v1.csv` và đ�
 | `http://localhost:8888` | JupyterLab |
 | `localhost:9094` | Kafka cho client ngoài Docker |
 
-## Chạy không cần cluster
+## Demo Người 2 và contract tích hợp
+
+- Demo Python không cần Kaggle hay model mới. Từ thư mục này:
+
+  ```bash
+  python -m pip install -e ../ml -e .
+  python -m smartbus_bigdata demo-local --model ../backend/src/test/resources/fixtures/rf.zip --routes 1 --minutes 5
+  ```
+
+  Simulator dùng profile mẫu và xe trong seed nếu chưa có mapping. Với replay Kaggle, đặt `KAGGLE_MAPPING` ở cả producer/stream nếu khác đường dẫn mặc định, kiểm tra `x/y` trên bản tin thật, rồi chạy `python -m smartbus_bigdata sensor --mode replay --order arrival --files PATH_TO_GPS_JSON`. Không dùng GPS `SIMULATED`/`REPLAY` làm nhãn train.
+- Demo Kafka/HDFS/Redis không cần PostgreSQL/model do Admin kích hoạt: từ root của repo, cấu hình các biến Compose trong `.env`, chép gói fixture vào `bigdata/out/rf-demo.zip`, rồi chạy trong một project kiểm thử riêng chưa có checkpoint. Không chạy đồng thời với stack khác đang chiếm các cổng host.
+
+  ```bash
+  docker compose -p smartbus-demo --profile bigdata up -d --build redis kafka-init spark-worker
+  docker compose -p smartbus-demo --profile bigdata run -d --name smartbus-demo-stream -e SMARTBUS_DB_DSN= -e MODEL_PACKAGE=/opt/smartbus/bigdata/out/rf-demo.zip stream
+  docker logs --tail 50 smartbus-demo-stream
+  # Đợi log offset ban đầu sources/0/0 của cả archive, predict-v2, route-stats trước khi phát fix.
+  docker compose -p smartbus-demo exec namenode hdfs dfs -ls -R /smartbus/checkpoints
+  docker compose -p smartbus-demo --profile bigdata run --rm spark-batch sensor --routes 1 --duration 600
+  docker compose -p smartbus-demo exec redis redis-cli --scan --pattern 'smartbus:eta:v1:*'
+  docker compose -p smartbus-demo exec namenode hdfs dfs -ls -R /smartbus/stream
+  ```
+
+  Dùng `redis-cli GET <key>` để kiểm tra snapshot `ready` và `observed_at_ms` của một xe. Snapshot có `activation_id: null` ở chế độ file; nó không phải model đã kích hoạt của API. Đối chiếu xe, thời điểm và trạm với bản tin `bus.eta.predictions`; kiểm tra các thư mục HDFS `gps`, `predictions` và `route_stats`. Thống kê chỉ phát khi event time vượt cuối cửa sổ 5 phút thêm ít nhất 3 phút watermark. Có thể đọc mỗi topic ngay trong container Kafka, ví dụ:
+
+  ```bash
+  docker compose -p smartbus-demo exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:9092 --topic bus.eta.predictions --from-beginning --max-messages 1 --timeout-ms 15000
+  ```
+
+  Với nghiệm thu tích hợp Admin, bật `APP_STREAMING_ETA_ENABLED=true`, tắt `APP_SIMULATOR_ENABLED`, chạy service `stream` thông thường, rồi dùng luồng nhập/đánh giá/kích hoạt model. Sau thay đổi model, cần GPS mới để có ETA cho activation mới. Với rollback A → B → A, đối chiếu `activation_id` trong snapshot Redis với từng lần kích hoạt và kiểm tra cả hai API; A lần hai phải có ID mới.
+- Xem [payload Redis mẫu](../docs/streaming-eta-fixtures.json). Kafka dùng `ts` (giây UTC), Redis dùng `observed_at_ms` và `eta_ms` (mili giây UTC). Snapshot không thay vị trí mới hơn và không kéo dài TTL khi retry; API trả stale sau 120 giây tính từ observation. `stream/gps` là Parquet GPS đã parse theo ngày Việt Nam, có `source`, `ingest_ts` và `skew_s`; batch chỉ nên nhập fix `LIVE` nếu dùng archive này. `bus.route.stats` dùng event time; số xe là ước lượng.
+- Recovery: khởi động lại cùng checkpoint để tiếp tục offsets và state. Nếu offset đã mất do Kafka retention, query báo lỗi thay vì bỏ qua im lặng. Bản này dùng `predict-v2` vì schema state bổ sung lịch sử tốc độ; checkpoint `predict` cũ không tương thích. Nếu nâng cấp luồng đang chạy, tạm dừng producer, để job cũ đọc hết backlog, rồi khởi động job mới trước khi bật producer. `predict-v2-models` nằm cùng gốc checkpoint và phải được giữ cùng nó để pin model khi retry; không thay file ONNX fixture khi còn batch cần xử lý lại. Kafka là at-least-once; consumer khử trùng prediction theo `event_id`, stats theo `stats_id`. Replay có chủ đích chạy trên một project Compose riêng (broker, HDFS, Redis và checkpoint riêng; không chạy cùng lúc nếu còn trùng cổng host).
+- Nghiệm thu retry giữa các sink: trước hết chạy thành công demo và dừng riêng driver (`docker stop smartbus-demo-stream`), không dừng Kafka/HDFS/Redis. Chạy lại lệnh driver trong terminal riêng, thay `-d` bằng `--rm` để không tự restart khi lỗi, đổi tên container và thêm `-e REDIS_URL=redis://redis:1` **trước** `stream`. Phát GPS mới đủ để có dự đoán, đợi driver lỗi kết nối Redis rồi dừng producer nếu còn chạy. Ghi lại batch có `predict-v2/offsets/<batch>` và phân vùng `stream/predictions/date=.../batch_id=<batch>` nhưng chưa có `predict-v2/commits/<batch>`; lưu cả lựa chọn model tại `predict-v2-models/<batch>.json`. Khởi động driver với tên mới, URL Redis đúng và **giữ nguyên checkpoint**. Xác nhận batch đó được commit, vẫn dùng lựa chọn model cũ, không nhân đôi dòng dự đoán theo (xe, thời điểm, trạm) trong Parquet và các message Kafka gửi lại có cùng `event_id`. Đối chiếu snapshot trước/sau để xác nhận timestamp không lùi.
+- Có thể chạy test Redis thật bằng `SMARTBUS_TEST_REDIS_URL=redis://localhost:6379 python -m pytest -q tests/test_models_and_sinks.py`, và test Spark cục bộ (đã có JVM/PySpark) bằng `SMARTBUS_TEST_SPARK=1 python -m pytest -q tests/test_stream_recovery.py`.
+
+### Contract Kafka/HDFS
+
+Các ví dụ dưới đây dùng chung một xe và thời điểm. Schema cột đầy đủ nằm trong [schema.py](smartbus_bigdata/schema.py) và phần [xuất sự kiện](smartbus_bigdata/stream/job.py).
+
+| Topic | Key | Ví dụ logic (lược bỏ trường phụ) |
+| --- | --- | --- |
+| `bus.gps.raw` | Mã xe nguồn | `{"msgType":"MsgType_BusWayPoint","source":"SIMULATED","msgBusWayPoint":{"vehicle":"DEMO01","datetime":1742778000,"x":106.6,"y":10.7,"speed":24}}` |
+| `bus.gps.matched` | Mã xe nguồn | `{"vehicle":"DEMO01","ts":1742778000,"status":"matched","route_id":1,"direction":0,"dist_along":500,"event_id":"DEMO01:1742778000"}` |
+| `bus.eta.predictions` | Mã xe nguồn | `{"vehicle":"DEMO01","ts":1742778000,"route_id":1,"direction":0,"model_code":"rf-v1","activation_id":42,"stops":[{"seq":7,"station_id":101,"minutes":5,"eta_ms":1742778300000,"available":true}],"event_id":"DEMO01:1742778000:rf-v1:42"}` |
+| `bus.route.stats` | `route_id:direction` | `{"route_id":1,"direction":0,"window_start":1742778000,"window_end":1742778300,"fixes":7,"buses":1,"speed_avg_kmh":24,"stats_id":"1:0:1742778000"}` |
+
+- `bus.gps.matched`: `event_id` định danh GPS theo xe–thời điểm, không phải ID riêng của mỗi lần gửi. `duplicate` có thể mang cùng ID với `matched`; consumer cần giữ trạng thái gửi lại thì không nên bỏ mọi bản ghi cùng ID một cách mù quáng.
+- `bus.eta.predictions`: event chỉ tồn tại khi có dòng dự đoán; nó không thay thế trạng thái `no_active_model`, `model_unavailable` hay `no_stop_ahead` trong snapshot Redis.
+- `stream/gps` giữ fix đã parse, kể cả fix lệch tuyến hoặc đến muộn; không giữ nguyên văn mọi JSON lỗi. `stream/predictions` là một dòng theo xe–fix–trạm; `stream/route_stats` theo cửa sổ tuyến/chiều. Hai bảng sau ghi theo `date,batch_id` để ghi lại đúng phân vùng khi retry.
+
+## Kiểm thử và chạy cục bộ
 
 ```bash
 cd bigdata
@@ -229,6 +279,7 @@ In message của cảm biến thay vì gửi Kafka.
 | `postgres.dsn` | `SMARTBUS_DB_DSN` | trống (compose: PostgreSQL của web app) |
 | `stream.model_package` | `MODEL_PACKAGE` | trống |
 | `stream.checkpoint` | `STREAM_CHECKPOINT` | `hdfs://namenode:9000/smartbus/checkpoints` |
+| `stream.shuffle_partitions` | — | 4 trong cấu hình demo; bỏ hoặc đặt `null` để kế thừa `spark.shuffle_partitions` |
 | `stream.window`, `stream.watermark` | — | `5 minutes`, `3 minutes` |
 | `stream.slow_kmh`, `stream.future_tolerance_s` | — | 10, 120 |
 | `stream.metrics_dir` | — | `out/metrics` |
@@ -238,3 +289,5 @@ In message của cảm biến thay vì gửi Kafka.
 | `batch.train_rows`, `validation_rows`, `test_rows` | — | 2.000.000, 300.000, 150.000 |
 
 Các tham số khớp lộ trình, nhãn, mô hình và tỉ lệ chia tập lấy từ `ml/config.yaml`, chung với pipeline cục bộ. Số core và RAM của Spark worker: `SPARK_WORKER_CORES` (6), `SPARK_WORKER_MEMORY` (6g); job streaming giữ `spark.stream_cores` (2) core, batch dùng tối đa `spark.batch_cores` (4).
+
+Giảm số phân vùng shuffle riêng cho stream để giảm overhead với các micro-batch GPS nhỏ; các job huấn luyện/batch vẫn dùng `spark.shuffle_partitions` (64). Spark lưu cách chia state trong checkpoint. Khi thử số phân vùng mới, dùng **checkpoint mới và đầu ra riêng**; không xóa checkpoint đang vận hành để áp dụng cấu hình. Đo độ trễ từ `observed_at_ms` tới lần đầu Redis trả snapshot đúng timestamp, không dùng riêng thời gian xử lý batch làm số đo ETA còn mới.

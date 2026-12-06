@@ -3,7 +3,7 @@
 Three queries:
   archive-gps   every fix, with the time it reached Kafka (ingest_ts), -> HDFS stream/gps (Parquet by date)
   predict-eta   applyInPandasWithState keyed by vehicle (matcher.ingest keeps the last position as state); per
-                micro-batch: positions -> Redis (backend keys), every fix with its status -> Kafka bus.gps.matched,
+                micro-batch: latest positions and ETA snapshots -> Redis, every fix with its status -> Kafka bus.gps.matched,
                 ETA of every stop ahead with the active model -> Kafka bus.eta.predictions and HDFS
                 stream/predictions
   route-stats   bus.gps.matched -> event-time windows per route direction (watermark, de-duplication) ->
@@ -25,8 +25,9 @@ from __future__ import annotations
 import json
 import logging
 import time
-from dataclasses import astuple
+from dataclasses import asdict, astuple
 from pathlib import Path
+from uuid import uuid4
 
 import pandas as pd
 
@@ -35,8 +36,9 @@ from smartbus_bigdata.context import network, route_candidates
 from smartbus_bigdata.schema import (MATCHED_DDL, PREDICTIONS_DDL, STATE_DDL, STREAM_GPS, STREAM_PREDICTIONS,
                                      STREAM_ROUTE_STATS, WAYPOINT, local_date, matched_schema, message_schema,
                                      waypoint_columns)
-from smartbus_bigdata.stream.matcher import FUTURE_TOLERANCE_S, MATCHED, OUTDATED, STATUSES, Position, ingest
-from smartbus_bigdata.stream.models import ActiveModel, model_source
+from smartbus_bigdata.stream.matcher import FUTURE_TOLERANCE_S, MATCHED, OUTDATED, STATUSES, TRIP_GAP_S, Position, ingest
+from smartbus_bigdata.spark import _filesystem
+from smartbus_bigdata.stream.models import ActiveModel, ModelChoice, model_source
 from smartbus_bigdata.stream.predict import loaded, predict_positions
 from smartbus_bigdata.stream.sinks import RedisPositionWriter, display_plate
 from smartbus_ml.features import UTC_OFFSET_S
@@ -45,7 +47,8 @@ from smartbus_ml.transit import normalize_plate
 log = logging.getLogger(__name__)
 
 
-def vehicle_state_fn(seed_dir: str, mapping_path: str, timeout_ms: int, future_s: float = FUTURE_TOLERANCE_S):
+def vehicle_state_fn(seed_dir: str, mapping_path: str, timeout_ms: int, future_s: float = FUTURE_TOLERANCE_S,
+                     trip_gap_s: float = TRIP_GAP_S):
     """applyInPandasWithState function: all new fixes of one vehicle, its last accepted position as state."""
 
     def update(key, frames, state):
@@ -53,10 +56,14 @@ def vehicle_state_fn(seed_dir: str, mapping_path: str, timeout_ms: int, future_s
             state.remove()
             return
         vehicle = str(key[0])
-        previous = Position(*state.get) if state.exists else None
+        previous = None
+        if state.exists:
+            *position, recent = state.get
+            previous = Position(*position, tuple((int(ts), float(along)) for ts, along in recent))
         fixes = pd.concat(list(frames), ignore_index=True)
         candidates = route_candidates(seed_dir, mapping_path).get(normalize_plate(vehicle), [])
-        rows, current = ingest(network(seed_dir), candidates, fixes, previous, display_plate(vehicle), future_s)
+        rows, current = ingest(network(seed_dir), candidates, fixes, previous, display_plate(vehicle),
+                               future_s, trip_gap_s)
         if current is not None:
             state.update(astuple(current))
         state.setTimeoutDuration(timeout_ms)
@@ -65,7 +72,7 @@ def vehicle_state_fn(seed_dir: str, mapping_path: str, timeout_ms: int, future_s
     return update
 
 
-def partition_predictor(model, seed_dir: str, max_stops_ahead: int, max_minutes: float):
+def partition_predictor(model, seed_dir: str, max_stops_ahead: int | None, max_minutes: float):
     """mapInPandas function: ETA rows for the accepted positions of a partition (model = broadcast ModelSpec)."""
 
     def predict(frames):
@@ -80,7 +87,8 @@ def partition_predictor(model, seed_dir: str, max_stops_ahead: int, max_minutes:
 def to_kafka(frame, topic: str, bootstrap: str, key: str = "vehicle") -> None:
     from pyspark.sql import functions as F
 
-    (frame.select(F.col(key).cast("string").alias("key"), F.to_json(F.struct(*frame.columns)).alias("value"))
+    (frame.select(F.col(key).cast("string").alias("key"),
+                  F.to_json(F.struct(*frame.columns), {"ignoreNullFields": "false"}).alias("value"))
      .write.format("kafka").option("kafka.bootstrap.servers", bootstrap).option("topic", topic).save())
 
 
@@ -99,6 +107,29 @@ def append_metric(folder: Path, name: str, record: dict) -> None:
         handle.write(json.dumps(record, default=str) + "\n")
 
 
+def pinned_model(spark, directory: str, batch_id: int, choose) -> ModelChoice:
+    """Keep the batch's model choice across process restarts, before any sink can publish."""
+    filesystem, target = _filesystem(spark, f"{directory}/{batch_id}.json")
+    if not filesystem.exists(target):
+        choice = choose()
+        temporary = spark._jvm.org.apache.hadoop.fs.Path(f"{target.toString()}.{uuid4()}.tmp")
+        stream = filesystem.create(temporary, False)
+        try:
+            stream.write(bytearray(json.dumps(asdict(choice)).encode("utf-8")))
+        finally:
+            stream.close()
+        try:
+            if not filesystem.rename(temporary, target) and not filesystem.exists(target):
+                raise OSError(f"could not persist model selection at {target}")
+        finally:
+            filesystem.delete(temporary, False)
+    reader = filesystem.open(target)
+    try:
+        return ModelChoice(**json.loads(bytes(reader.readAllBytes())))
+    finally:
+        reader.close()
+
+
 class MicroBatch:
     """foreachBatch function of predict-eta, runs on the driver for every micro-batch of matched rows."""
 
@@ -106,10 +137,11 @@ class MicroBatch:
         self.settings = settings
         source = model_source(settings)
         self.models = ActiveModel(source, float(settings["stream"]["model_refresh_s"])) if source else None
+        self.model_log = settings["stream"]["checkpoint"].rstrip("/") + "/predict-v2-models"
         self.broadcast = None
 
     def _model(self, spark, spec):
-        if self.broadcast is None or self.broadcast.value.code != spec.code:
+        if self.broadcast is None or self.broadcast.value != spec:
             if self.broadcast is not None:
                 self.broadcast.unpersist()
             self.broadcast = spark.sparkContext.broadcast(spec)
@@ -117,10 +149,12 @@ class MicroBatch:
 
     def __call__(self, batch, batch_id: int) -> None:
         from pyspark.sql import functions as F
+        from pyspark.sql.window import Window
 
         s, stream = self.settings, self.settings["stream"]
         bootstrap, topics = s["kafka"]["bootstrap"], s["kafka"]["topics"]
         batch = batch.persist()
+        predictions = None
         try:
             summary = batch.agg(
                 F.count(F.lit(1)).alias("rows"),
@@ -131,24 +165,46 @@ class MicroBatch:
             if not summary["rows"]:
                 return
             accepted = batch.where(F.col("status") == MATCHED)
-            accepted.foreachPartition(RedisPositionWriter(s["redis"]["url"], int(stream["position_retention_s"])))
+            choice = None
+            if summary[MATCHED]:
+                choose = self.models.current if self.models else lambda: ModelChoice("no_active_model")
+                choice = pinned_model(batch.sparkSession, self.model_log, batch_id, choose)
             to_kafka(batch.withColumn("event_id", F.concat_ws(":", "vehicle", "ts")), topics["matched"], bootstrap)
-            spec = self.models.current() if self.models else None
-            if spec is None:
-                log.warning("batch %s: no active model, positions only", batch_id)
+            if choice is None:
                 return
-            predictor = partition_predictor(self._model(batch.sparkSession, spec), str(s.seed_dir),
-                                            int(stream["max_stops_ahead"]), float(stream["max_minutes"]))
-            predictions = accepted.mapInPandas(predictor, PREDICTIONS_DDL).persist()
-            stops = F.struct("seq", "station_id", "station_name", "stops_remaining", "distance_remaining_m",
-                             "minutes", "eta_ms", "available")
-            events = (predictions.groupBy("vehicle", "plate", "route_id", "direction", "ts", "model_code")
-                      .agg(F.sort_array(F.collect_list(stops)).alias("stops"))
-                      .withColumn("event_id", F.concat_ws(":", "vehicle", "ts", "model_code")))
-            to_kafka(events, topics["predictions"], bootstrap)
-            write_batch(predictions, s.lake(STREAM_PREDICTIONS), batch_id, local_date())
-            predictions.unpersist()
+            latest = (accepted.withColumn("_rank", F.row_number().over(
+                Window.partitionBy("vehicle").orderBy(F.col("ts").desc())))
+                .where(F.col("_rank") == 1).drop("_rank"))
+            snapshots = (latest.withColumn("model_code", F.lit(choice.code))
+                         .withColumn("activation_id", F.lit(choice.activation_id))
+                         .withColumn("eta_status", F.lit(choice.status)))
+            if choice.status == "ready":
+                spec = self.models.resolve(choice)
+                predictor = partition_predictor(self._model(batch.sparkSession, spec), str(s.seed_dir),
+                                                stream["max_stops_ahead"], float(stream["max_minutes"]))
+                predictions = accepted.mapInPandas(predictor, PREDICTIONS_DDL).persist()
+                stops = F.struct("seq", "station_id", "station_name", "stops_remaining", "distance_remaining_m",
+                                 F.when(F.col("available"), F.col("minutes")).alias("minutes"), "eta_ms", "available")
+                identity = ["vehicle", "plate", "route_id", "direction", "ts"]
+                events = (predictions.groupBy(*identity, "model_code", "activation_id")
+                          .agg(F.sort_array(F.collect_list(stops)).alias("stops"))
+                          .withColumn("event_id", F.concat_ws(":", "vehicle", "ts", "model_code", "activation_id")))
+                to_kafka(events, topics["predictions"], bootstrap)
+                write_batch(predictions, s.lake(STREAM_PREDICTIONS), batch_id, local_date())
+                snapshots = (snapshots.join(events.select(*identity, "stops"), identity, "left")
+                             .withColumn("eta_status", F.when(F.col("stops").isNull(), "no_stop_ahead")
+                                         .otherwise(F.col("eta_status"))))
+                summary["eta_available"] = predictions.where("available").count()
+            snapshots.foreachPartition(RedisPositionWriter(s["redis"]["url"], int(stream["position_retention_s"])))
+            append_metric(s.path(stream["metrics_dir"]), "predict-eta-serving",
+                          {"batch_id": batch_id, "model_code": choice.code, "activation_id": choice.activation_id,
+                           "status": choice.status, "eta_available": summary.get("eta_available", 0)})
+        except Exception:
+            log.exception("predict-eta batch %s failed; restart the query with the same checkpoint to retry", batch_id)
+            raise
         finally:
+            if predictions is not None:
+                predictions.unpersist()
             batch.unpersist()
 
 
@@ -244,6 +300,8 @@ def run(settings: Settings) -> None:
 
     spark = session(settings, "smartbus-stream", cores=int(settings["spark"]["stream_cores"]))
     kafka, stream = settings["kafka"], settings["stream"]
+    if stream["shuffle_partitions"] is not None:
+        spark.conf.set("spark.sql.shuffle.partitions", int(stream["shuffle_partitions"]))
     spark.streams.addListener(progress_listener(settings.path(stream["metrics_dir"])))
     checkpoint = stream["checkpoint"].rstrip("/")
 
@@ -253,15 +311,17 @@ def run(settings: Settings) -> None:
                 .option("subscribe", kafka["topics"][name])
                 .option("startingOffsets", "latest")
                 .option("maxOffsetsPerTrigger", int(stream["max_offsets_per_trigger"]))
-                .option("failOnDataLoss", "false")
+                .option("failOnDataLoss", "true")
                 .load())
 
     message = F.from_json(F.col("value").cast("string"), message_schema()).alias("m")
     ingest_ts = (F.unix_micros(F.col("timestamp")) / 1_000_000.0).alias("ingest_ts")
-    fixes = (topic("raw").select(message, ingest_ts)
+    fixes = (topic("raw").select(message, ingest_ts, F.col("partition").alias("kafka_partition"),
+                                 F.col("offset").alias("kafka_offset"))
              .where(F.col("m.msgType") == WAYPOINT)
-             .select(*waypoint_columns(F.col("m.msgBusWayPoint")), "ingest_ts",
-                     F.coalesce(F.col("m.source"), F.lit("UNKNOWN")).alias("source"))
+             .select(*waypoint_columns(F.col("m.msgBusWayPoint")), "ingest_ts", "kafka_partition", "kafka_offset",
+                     F.when(F.col("m.source").isin("LIVE", "REPLAY", "SIMULATED"), F.col("m.source"))
+                     .otherwise("UNKNOWN").alias("source"))
              .where(F.col("vehicle").isNotNull() & F.col("ts").isNotNull()))
 
     (fixes.withColumn("skew_s", F.col("ingest_ts") - F.col("ts")).withColumn("date", local_date())
@@ -275,11 +335,12 @@ def run(settings: Settings) -> None:
 
     matched = fixes.groupBy("vehicle").applyInPandasWithState(
         vehicle_state_fn(str(settings.seed_dir), str(settings.mapping_path), int(stream["state_timeout_ms"]),
-                         float(stream["future_tolerance_s"])),
+                         float(stream["future_tolerance_s"]),
+                         float(settings.ml()["matching"]["max_gap_minutes"]) * 60),
         MATCHED_DDL, STATE_DDL, "append", GroupStateTimeout.ProcessingTimeTimeout)
     (matched.writeStream
      .foreachBatch(MicroBatch(settings))
-     .option("checkpointLocation", f"{checkpoint}/predict")
+     .option("checkpointLocation", f"{checkpoint}/predict-v2")
      .trigger(processingTime=stream["trigger"])
      .queryName("predict-eta")
      .start())

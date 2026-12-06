@@ -18,13 +18,13 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from smartbus_ml.geo import haversine_m
 from smartbus_ml.transit import Network
 
 MAX_OFFSET_M = 150.0
 BACKTRACK_M = 120.0
 LOOKAHEAD_M = 4_000.0
 FUTURE_TOLERANCE_S = 120.0  # a fix this far ahead of its arrival comes from a unit whose clock is wrong
+TRIP_GAP_S = 1200.0
 
 MATCHED = "matched"
 UNKNOWN_VEHICLE = "unknown_vehicle"
@@ -49,6 +49,7 @@ class Position:
     lng: float
     speed_kmh: float
     ts: int
+    recent_along: tuple[tuple[int, float], ...] = ()
 
 
 def match(network: Network, route_ids: list[int], lat: float, lng: float,
@@ -84,30 +85,30 @@ def place_behind(network: Network, previous: Position, lat: float, lng: float) -
     return (along, offset) if offset <= MAX_OFFSET_M else None
 
 
-def derived_speed(previous: Position | None, ts: int, lat: float, lng: float) -> float:
-    """km/h from the previous accepted fix when the message has no speed (PositionIngestService.derivedSpeed)."""
-    if previous is None:
-        return 0.0
-    seconds = ts - previous.ts
-    if seconds <= 0:
-        return previous.speed_kmh
-    return float(haversine_m(previous.lat, previous.lng, lat, lng)) / seconds * 3.6
+def estimate_speed(recent: tuple[tuple[int, float], ...], ts: int, along: float, reported: float) -> float:
+    """Use the oldest observation in the 60 s window, matching the batch feature."""
+    if pd.isna(reported) or not np.isfinite(reported):
+        reported = (along - recent[0][1]) / (ts - recent[0][0]) * 3.6 if recent else 0.0
+    return float(np.clip(reported, 0, 90))
 
 
 def ingest(network: Network, route_ids: list[int], fixes: pd.DataFrame, previous: Position | None,
-           plate: str, future_s: float = FUTURE_TOLERANCE_S) -> tuple[pd.DataFrame, Position | None]:
+           plate: str, future_s: float = FUTURE_TOLERANCE_S,
+           trip_gap_s: float = TRIP_GAP_S) -> tuple[pd.DataFrame, Position | None]:
     """All fixes of one vehicle in a micro-batch, oldest first: one output row each, and the new state."""
     rows = []
     if "ingest_ts" not in fixes.columns:
         fixes = fixes.assign(ingest_ts=np.nan)
-    for fix in fixes.sort_values("ts", kind="stable").itertuples(index=False):
+    order = [name for name in ("ts", "kafka_partition", "kafka_offset") if name in fixes.columns]
+    for fix in fixes.sort_values(order, kind="stable").itertuples(index=False):
         row = {"vehicle": fix.vehicle, "plate": plate, "ts": fix.ts, "lat": fix.lat, "lng": fix.lng,
                "speed_kmh": fix.speed_kmh, "heading": fix.heading, "status": MATCHED, "route_id": None,
                "direction": None, "dist_along": np.nan, "offset_m": np.nan, "ingest_ts": fix.ingest_ts,
                "skew_s": fix.ingest_ts - fix.ts if pd.notna(fix.ingest_ts) and pd.notna(fix.ts) else np.nan,
                "source": getattr(fix, "source", "UNKNOWN")}
         found = None
-        if pd.isna(fix.ts) or pd.isna(fix.lat) or pd.isna(fix.lng):
+        if (pd.isna(fix.ts) or pd.isna(fix.lat) or pd.isna(fix.lng)
+                or not -90 <= fix.lat <= 90 or not -180 <= fix.lng <= 180):
             row["status"] = INVALID
         elif row["skew_s"] < -future_s:
             row["status"] = FUTURE
@@ -122,15 +123,24 @@ def ingest(network: Network, route_ids: list[int], fixes: pd.DataFrame, previous
                 row.update(route_id=previous.route_id, direction=previous.direction, dist_along=float(behind[0]),
                            offset_m=float(behind[1]))
         else:
-            found = match(network, route_ids, float(fix.lat), float(fix.lng), previous)
+            prior = previous if previous and int(fix.ts) - previous.ts <= trip_gap_s else None
+            found = match(network, route_ids, float(fix.lat), float(fix.lng), prior)
             if found is None:
                 row["status"] = OFF_ROUTE
         if found is not None:
             ts = int(fix.ts)
-            speed = float(fix.speed_kmh) if pd.notna(fix.speed_kmh) else derived_speed(previous, ts, fix.lat, fix.lng)
-            previous = Position(int(found[0]), int(found[1]), float(found[2]), float(fix.lat), float(fix.lng), speed, ts)
-            row.update(route_id=previous.route_id, direction=previous.direction, dist_along=previous.dist_along,
-                       offset_m=float(found[3]), speed_kmh=speed)
+            route_id, direction, along, offset = found
+            recent = ()
+            feature_along = float(along)
+            if (previous and previous.recent_along and (route_id, direction) == (previous.route_id, previous.direction)
+                    and along >= previous.dist_along - BACKTRACK_M and ts - previous.ts <= trip_gap_s):
+                feature_along = max(feature_along, previous.recent_along[-1][1])
+                recent = tuple(point for point in previous.recent_along if point[0] >= ts - 60)
+            speed = estimate_speed(recent, ts, feature_along, fix.speed_kmh)
+            previous = Position(route_id, direction, float(along), float(fix.lat), float(fix.lng),
+                                speed, ts, (*recent, (ts, feature_along)))
+            row.update(route_id=route_id, direction=direction, dist_along=feature_along,
+                       offset_m=float(offset), speed_kmh=speed)
         rows.append(row)
     frame = pd.DataFrame(rows, columns=COLUMNS)
     frame["ts"] = pd.array(frame["ts"], dtype="Int64")

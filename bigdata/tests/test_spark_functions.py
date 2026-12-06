@@ -81,7 +81,8 @@ def test_state_function_keeps_the_last_position(network, mapping_file):
     out = list(update((vehicle,), iter([fixes.head(6), fixes.iloc[6:]]), state))
     assert len(out) == 1 and list(out[0].columns) == ddl_columns(MATCHED_DDL)
     assert (out[0]["status"] == "matched").all() and set(out[0]["plate"]) == {vehicle[:12].upper()}
-    assert len(state.value) == len(ddl_columns(STATE_DDL)) and state.value[-1] == fixes["ts"].iat[-1]
+    assert len(state.value) == len(ddl_columns(STATE_DDL))
+    assert state.value[-2] == fixes["ts"].iat[-1] and len(state.value[-1]) == 7
     assert state.timeout_ms == 1_800_000
 
     later = list(update((vehicle,), iter([fixes.tail(1), fixes.head(1)]), state))  # sent again, and late

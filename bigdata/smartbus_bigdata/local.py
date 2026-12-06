@@ -17,7 +17,7 @@ from smartbus_bigdata.context import network, route_candidates, vehicles_by_rout
 from smartbus_bigdata.sensor import profile as sensor_profile
 from smartbus_bigdata.sensor.generator import Fleet
 from smartbus_bigdata.stream.matcher import MATCHED, ingest
-from smartbus_bigdata.stream.predict import LoadedModel, predict_positions
+from smartbus_bigdata.stream.predict import PREDICTION_COLUMNS, LoadedModel, predict_positions
 from smartbus_bigdata.stream.models import read_package
 from smartbus_bigdata.stream.sinks import display_plate
 from smartbus_ml.gps import clean, load_raw
@@ -77,8 +77,11 @@ def simulate(settings: Settings, model_path: Path, minutes: float, start: float,
     candidates = route_candidates(seed_dir, mapping)
     profile = sensor_profile.load(settings.sensor_profile())
     fleet = Fleet(road, profile, vehicles_by_route(mapping), start, np.random.default_rng(seed), scale, routes)
+    if not fleet.buses:
+        raise ValueError("no buses: check the selected routes, profile, geometry and vehicle roster")
     model = LoadedModel(read_package(model_path))
     stream_cfg = settings["stream"]
+    trip_gap_s = float(settings.ml()["matching"]["max_gap_minutes"]) * 60
     states: dict[str, object] = {}
     statuses: Counter = Counter()
     latest: dict[str, pd.DataFrame] = {}
@@ -90,12 +93,13 @@ def simulate(settings: Settings, model_path: Path, minutes: float, start: float,
             continue
         for vehicle, fixes in fixes_from_messages(messages).groupby("vehicle", sort=False):
             rows, states[vehicle] = ingest(road, candidates.get(normalize_plate(vehicle), []), fixes,
-                                           states.get(vehicle), display_plate(vehicle))
+                                           states.get(vehicle), display_plate(vehicle), trip_gap_s=trip_gap_s)
             statuses.update(rows["status"].tolist())
             accepted = rows[rows["status"] == MATCHED]
             if len(accepted):
-                latest[vehicle] = predict_positions(road, model, accepted.tail(1), int(stream_cfg["max_stops_ahead"]),
+                latest[vehicle] = predict_positions(road, model, accepted.tail(1), stream_cfg["max_stops_ahead"],
                                                     float(stream_cfg["max_minutes"]))
-    predictions = pd.concat(latest.values(), ignore_index=True) if latest else pd.DataFrame()
+    frames = [prediction for prediction in latest.values() if not prediction.empty]
+    predictions = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=PREDICTION_COLUMNS)
     return {"buses": len(fleet.buses), "messages": messages_sent, "statuses": dict(statuses),
             "model": model.spec.code, "predictions": predictions}

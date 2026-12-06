@@ -1,0 +1,48 @@
+{
+  "key": "smartbus:eta:v1:DEMO01",
+  "snapshots": {
+    "ready": {
+      "plate": "DEMO01",
+      "route_id": 1,
+      "direction": 0,
+      "observed_at_ms": 1742778000000,
+      "activation_id": 42,
+      "model_code": "rf-v1",
+      "status": "ready",
+      "stops": [
+        {"seq": 7, "station_id": 101, "minutes": 5.0, "eta_ms": 1742778300000, "available": true},
+        {"seq": 8, "station_id": 102, "minutes": null, "eta_ms": null, "available": false}
+      ]
+    },
+    "no_active_model": {
+      "plate": "DEMO01",
+      "route_id": 1,
+      "direction": 0,
+      "observed_at_ms": 1742778000000,
+      "activation_id": null,
+      "model_code": null,
+      "status": "no_active_model",
+      "stops": []
+    },
+    "model_unavailable": {
+      "plate": "DEMO01",
+      "route_id": 1,
+      "direction": 0,
+      "observed_at_ms": 1742778000000,
+      "activation_id": 42,
+      "model_code": "rf-v1",
+      "status": "model_unavailable",
+      "stops": []
+    },
+    "no_stop_ahead": {
+      "plate": "DEMO01",
+      "route_id": 1,
+      "direction": 0,
+      "observed_at_ms": 1742778000000,
+      "activation_id": 42,
+      "model_code": "rf-v1",
+      "status": "no_stop_ahead",
+      "stops": []
+    }
+  }
+}

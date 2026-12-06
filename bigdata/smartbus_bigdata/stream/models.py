@@ -1,28 +1,34 @@
-"""Which model the stream serves: the one the Admin activated in the web app, or a package file.
-
-PostgresModels reads the tables of the backend the way ActiveModelProvider does (latest model_activation row);
-PackageModels serves a model .zip (FR-11 package) when no database is configured. ActiveModel asks the source
-again every model_refresh_s seconds and only downloads the ONNX bytes when the version changes.
-"""
+"""Resolve an Admin activation or a local ONNX package to a model choice that can be replayed."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import time
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
-from smartbus_bigdata.stream.predict import ModelSpec
+from smartbus_bigdata.stream.predict import ModelSpec, loaded
 
 log = logging.getLogger(__name__)
 
-ACTIVE_CODE = """
-    select v.code from model_activation m join model_version v on v.id = m.new_model_id
+ACTIVE_MODEL = """
+    select m.id, v.id, v.code from model_activation m join model_version v on v.id = m.new_model_id
     order by m.id desc limit 1"""
-MODEL_BY_CODE = """
-    select v.code, v.features_csv, a.onnx from model_version v
-    join model_artifact a on a.model_version_id = v.id where v.code = %s"""
+MODEL_BY_ID = """
+    select v.code, v.features_csv, v.output_unit, a.onnx from model_version v
+    join model_artifact a on a.model_version_id = v.id where v.id = %s"""
+
+
+@dataclass(frozen=True)
+class ModelChoice:
+    status: str
+    code: str | None = None
+    activation_id: int | None = None
+    model_id: int | None = None
+    package_digest: str | None = None
 
 
 def read_package(path: Path) -> ModelSpec:
@@ -45,11 +51,21 @@ class PackageModels:
             self._cached = (modified, read_package(self.path))
         return self._cached[1]
 
-    def active_code(self) -> str | None:
-        return self._spec().code if self.path.exists() else None
+    @staticmethod
+    def digest(spec: ModelSpec) -> str:
+        return hashlib.sha256(json.dumps([spec.code, spec.features]).encode() + spec.onnx).hexdigest()
 
-    def load(self, code: str) -> ModelSpec:
-        return self._spec()
+    def active(self) -> ModelChoice:
+        if not self.path.exists():
+            return ModelChoice("no_active_model")
+        spec = self._spec()
+        return ModelChoice("ready", spec.code, package_digest=self.digest(spec))
+
+    def load(self, choice: ModelChoice) -> ModelSpec:
+        spec = self._spec()
+        if self.digest(spec) != choice.package_digest:
+            raise ValueError("the configured ONNX package changed since this batch selected it")
+        return spec
 
 
 class PostgresModels:
@@ -63,15 +79,21 @@ class PostgresModels:
             cursor.execute(sql, params)
             return cursor.fetchone()
 
-    def active_code(self) -> str | None:
-        row = self._query(ACTIVE_CODE)
-        return None if row is None else row[0]
-
-    def load(self, code: str) -> ModelSpec:
-        row = self._query(MODEL_BY_CODE, (code,))
+    def active(self) -> ModelChoice:
+        row = self._query(ACTIVE_MODEL)
         if row is None:
-            raise LookupError(f"model {code} has no artifact")
-        return ModelSpec(row[0], tuple(row[1].split(",")), bytes(row[2]))
+            return ModelChoice("no_active_model")
+        activation_id, model_id, code = row
+        return ModelChoice("ready", code, activation_id, model_id)
+
+    def load(self, choice: ModelChoice) -> ModelSpec:
+        row = self._query(MODEL_BY_ID, (choice.model_id,))
+        if row is None:
+            raise LookupError(f"model {choice.code} has no artifact")
+        code, features, unit, artifact = row
+        if code != choice.code or unit != "minutes":
+            raise ValueError(f"model {choice.code}: invalid code or output unit")
+        return ModelSpec(code, tuple(features.split(",")), bytes(artifact), choice.activation_id)
 
 
 class ActiveModel:
@@ -79,24 +101,35 @@ class ActiveModel:
         self.source = source
         self.refresh_s = refresh_s
         self.clock = clock
-        self.spec: ModelSpec | None = None
+        self.choice = ModelChoice("no_active_model")
+        self.cached: tuple[ModelChoice, ModelSpec] | None = None
         self.checked_at: float | None = None
 
-    def current(self) -> ModelSpec | None:
+    def current(self) -> ModelChoice:
         now = self.clock()
         if self.checked_at is not None and now - self.checked_at < self.refresh_s:
-            return self.spec
+            return self.choice
         self.checked_at = now
+        choice = ModelChoice("model_unavailable")
         try:
-            code = self.source.active_code()
-            if code is None:
-                self.spec = None
-            elif self.spec is None or self.spec.code != code:
-                self.spec = self.source.load(code)
-                log.info("serving model %s", code)
-        except Exception:  # keep the last model while the database or file is unavailable
-            log.warning("could not refresh the active model; keeping %s", self.spec and self.spec.code, exc_info=True)
-        return self.spec
+            choice = self.source.active()
+            if choice.status == "ready":
+                self.resolve(choice)
+        except Exception:
+            log.warning("active model unavailable: %s", choice, exc_info=True)
+            choice = ModelChoice("model_unavailable", choice.code, choice.activation_id)
+        if choice != self.choice:
+            log.info("stream model selection: %s", choice)
+        self.choice = choice
+        return choice
+
+    def resolve(self, choice: ModelChoice) -> ModelSpec:
+        """A retry resolves the pinned model, not whichever model is now active."""
+        if self.cached is None or self.cached[0] != choice:
+            spec = self.source.load(choice)
+            loaded(spec)
+            self.cached = (choice, spec)
+        return self.cached[1]
 
 
 def model_source(settings):

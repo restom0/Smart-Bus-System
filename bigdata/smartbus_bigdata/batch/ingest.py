@@ -36,8 +36,10 @@ def run(spark, settings: Settings, include_stream: bool = False) -> dict:
                       "source_file", "arrival")
               .withColumn("date", local_date()))
     if include_stream:
-        archived = spark.read.parquet(settings.lake(STREAM_GPS)).withColumn("source_file", F.lit("kafka:bus.gps.raw"))
-        bronze = bronze.unionByName(archived, allowMissingColumns=True)
+        archived = spark.read.parquet(settings.lake(STREAM_GPS))
+        if "source" in archived.columns:
+            live = archived.where(F.col("source") == "LIVE").withColumn("source_file", F.lit("kafka:bus.gps.raw"))
+            bronze = bronze.unionByName(live, allowMissingColumns=True)
     bronze.write.mode("overwrite").partitionBy("date").parquet(settings.lake(BRONZE_GPS))
 
     written = spark.read.parquet(settings.lake(BRONZE_GPS))
