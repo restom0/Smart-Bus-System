@@ -7,10 +7,12 @@ from collections import Counter
 import numpy as np
 import pandas as pd
 
-from smartbus_ml.features import FEATURES, LABEL, OBSERVED_AT, TRIP_ID, local_clock
+from smartbus_ml.features import FEATURES, LABEL, LABEL_AVAILABLE_AT, OBSERVED_AT, TRIP_ID, local_clock
+from smartbus_ml.gps import MAX_SPEED_KMH
 from smartbus_ml.transit import Network
 
 AT_STOP_TOLERANCE_M = 15.0  # a stop this close behind the bus counts as reached (ArrivalPredictionService)
+MAX_INTERP_GAP_S = 300.0    # do not fabricate stop arrivals across >5 min GPS outages exceeding 500 m
 
 
 def arrival_times(ts: np.ndarray, along: np.ndarray, stop_distances: np.ndarray, tolerance_m: float) -> np.ndarray:
@@ -25,14 +27,17 @@ def arrival_times(ts: np.ndarray, along: np.ndarray, stop_distances: np.ndarray,
             result[k] = ts[0] if along[0] - targets[k] <= tolerance_m * 2 else np.nan
             continue
         span = along[i] - along[i - 1]
+        dt = ts[i] - ts[i - 1]
+        if dt > MAX_INTERP_GAP_S and span > 500.0:
+            continue
         frac = 0.0 if span <= 0 else (targets[k] - along[i - 1]) / span
-        result[k] = ts[i - 1] + frac * (ts[i] - ts[i - 1])
+        result[k] = ts[i - 1] + frac * dt
     return result
 
 
-def _speeds(ts: np.ndarray, along: np.ndarray, reported: np.ndarray, window_s: float = 60.0) -> np.ndarray:
+def _speeds(ts: np.ndarray, along: np.ndarray, reported: np.ndarray, window_s: float = 30.0) -> np.ndarray:
     if np.isfinite(reported).all():
-        return np.clip(reported, 0, 90)
+        return np.clip(reported, 0.0, MAX_SPEED_KMH)
     derived = np.zeros(len(ts))
     j = 0
     for i in range(len(ts)):
@@ -41,7 +46,7 @@ def _speeds(ts: np.ndarray, along: np.ndarray, reported: np.ndarray, window_s: f
         dt = ts[i] - ts[j]
         derived[i] = 0.0 if dt <= 0 else (along[i] - along[j]) / dt * 3.6
     speed = np.where(np.isfinite(reported), reported, derived)
-    return np.clip(speed, 0, 90)
+    return np.clip(speed, 0.0, MAX_SPEED_KMH)
 
 
 def _sample_points(ts: np.ndarray, interval_s: float) -> np.ndarray:
@@ -93,6 +98,8 @@ def build_samples(trips: pd.DataFrame, network: Network, cfg: dict, dropped: Cou
         frames.append(pd.DataFrame({
             TRIP_ID: trip_id,
             OBSERVED_AT: pd.to_datetime(observed, unit="s").strftime("%Y-%m-%dT%H:%M:%SZ"),
+            # Includes the upper interpolation fix and the entire trip, unlike rounded ETA.
+            LABEL_AVAILABLE_AT: float(ts.max()),
             "route_id": route_id,
             "direction": direction,
             "stops_remaining": np.maximum(1, seqs[stops] - passed_at[rows]),
@@ -104,7 +111,7 @@ def build_samples(trips: pd.DataFrame, network: Network, cfg: dict, dropped: Cou
             LABEL: np.round(minutes[rows, stops], 3),
         }))
     if not frames:
-        return pd.DataFrame(columns=[TRIP_ID, OBSERVED_AT, *FEATURES, LABEL])
+        return pd.DataFrame(columns=[TRIP_ID, OBSERVED_AT, LABEL_AVAILABLE_AT, *FEATURES, LABEL])
     samples = pd.concat(frames, ignore_index=True)
     before = len(samples)
     samples = samples.drop_duplicates()

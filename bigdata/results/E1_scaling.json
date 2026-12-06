@@ -1,0 +1,27 @@
+{
+  "experiment": "E1_scaling",
+  "execution_mode": "local_multiprocess_partitions",
+  "runs": [
+    {
+      "workers": 1,
+      "rows": 240000,
+      "elapsed_ms": 448.44,
+      "rows_per_sec": 535193.9,
+      "speedup": 1.0
+    },
+    {
+      "workers": 2,
+      "rows": 240000,
+      "elapsed_ms": 279.24,
+      "rows_per_sec": 859474.5,
+      "speedup": 1.61
+    },
+    {
+      "workers": 4,
+      "rows": 240000,
+      "elapsed_ms": 233.85,
+      "rows_per_sec": 1026296.3,
+      "speedup": 1.92
+    }
+  ]
+}

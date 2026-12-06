@@ -21,6 +21,7 @@ public final class FeatureCatalog {
     public static final String LABEL = "minutes_to_arrival";
     public static final String TRIP_ID = "trip_id";
     public static final String OBSERVED_AT = "observed_at";
+    public static final String SERVICE_DATE = "service_date";
 
     public static final ZoneId LOCAL_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 

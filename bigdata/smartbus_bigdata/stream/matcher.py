@@ -19,21 +19,26 @@ import numpy as np
 import pandas as pd
 
 from smartbus_ml.geo import haversine_m
+from smartbus_ml.gps import MAX_JUMP_KMH, MAX_SPEED_KMH, MIN_EPOCH
 from smartbus_ml.transit import Network
 
 MAX_OFFSET_M = 150.0
 BACKTRACK_M = 120.0
 LOOKAHEAD_M = 4_000.0
 FUTURE_TOLERANCE_S = 120.0  # a fix this far ahead of its arrival comes from a unit whose clock is wrong
+MAX_JUMP_GAP_S = 180        # after 3 min silence, treat as a fresh segment rather than blackholing the vehicle
+DEFAULT_BBOX = (10.3, 106.3, 11.2, 107.1)  # Ho Chi Minh City bounding box (min_lat, min_lng, max_lat, max_lng)
 
 MATCHED = "matched"
 UNKNOWN_VEHICLE = "unknown_vehicle"
 DUPLICATE = "duplicate"
 OUTDATED = "outdated"
 OFF_ROUTE = "off_route"
+OUTSIDE_CITY = "outside_city"
+GPS_JUMP = "gps_jump"
 INVALID = "invalid"
 FUTURE = "future"
-STATUSES = [MATCHED, DUPLICATE, OUTDATED, OFF_ROUTE, UNKNOWN_VEHICLE, INVALID, FUTURE]
+STATUSES = [MATCHED, DUPLICATE, OUTDATED, OFF_ROUTE, OUTSIDE_CITY, GPS_JUMP, UNKNOWN_VEHICLE, INVALID, FUTURE]
 
 COLUMNS = ["vehicle", "plate", "ts", "lat", "lng", "speed_kmh", "heading", "status", "route_id", "direction",
            "dist_along", "offset_m", "ingest_ts", "skew_s", "source"]
@@ -85,34 +90,82 @@ def place_behind(network: Network, previous: Position, lat: float, lng: float) -
 
 
 def derived_speed(previous: Position | None, ts: int, lat: float, lng: float) -> float:
-    """km/h from the previous accepted fix when the message has no speed (PositionIngestService.derivedSpeed)."""
+    """P2-4: 30s EWMA smoothed km/h fallback aligned with offline labels.py and backend PositionIngestService."""
     if previous is None:
         return 0.0
     seconds = ts - previous.ts
     if seconds <= 0:
-        return previous.speed_kmh
-    return float(haversine_m(previous.lat, previous.lng, lat, lng)) / seconds * 3.6
+        return min(max(previous.speed_kmh, 0.0), MAX_SPEED_KMH)
+    instant_kmh = min(max(float(haversine_m(previous.lat, previous.lng, lat, lng)) / seconds * 3.6, 0.0), MAX_SPEED_KMH)
+    if previous.speed_kmh <= 0.0:
+        return instant_kmh
+    alpha = min(1.0, seconds / 30.0)
+    return min(max(alpha * instant_kmh + (1.0 - alpha) * previous.speed_kmh, 0.0), MAX_SPEED_KMH)
+
+
+def _is_gps_jump(previous: Position | None, ts: int, lat: float, lng: float) -> bool:
+    """True when the implied speed from the previous accepted fix exceeds MAX_JUMP_KMH (150 km/h)."""
+    if previous is None:
+        return False
+    seconds = ts - previous.ts
+    if seconds <= 0 or seconds > MAX_JUMP_GAP_S:
+        return False
+    kmh = float(haversine_m(previous.lat, previous.lng, lat, lng)) / seconds * 3.6
+    return kmh > MAX_JUMP_KMH
+
+
+def _clean_heading(heading) -> float:
+    if pd.isna(heading):
+        return np.nan
+    value = float(heading)
+    if not np.isfinite(value):
+        return np.nan
+    return value % 360.0
+
+
+def _sanitize_speed(raw_speed) -> float:
+    """Valid reported speed in [0, 120] km/h, else NaN so corrupt values never leak into route statistics."""
+    if pd.notna(raw_speed):
+        value = float(raw_speed)
+        if np.isfinite(value) and 0.0 <= value <= MAX_SPEED_KMH:
+            return value
+    return np.nan
+
+
+def _clean_speed(raw_speed, previous: Position | None, ts: int, lat: float, lng: float) -> float:
+    """Accept reported speed only when finite and in [0, 120] km/h; otherwise derive from consecutive fixes."""
+    cleaned = _sanitize_speed(raw_speed)
+    return cleaned if np.isfinite(cleaned) else derived_speed(previous, ts, lat, lng)
 
 
 def ingest(network: Network, route_ids: list[int], fixes: pd.DataFrame, previous: Position | None,
-           plate: str, future_s: float = FUTURE_TOLERANCE_S) -> tuple[pd.DataFrame, Position | None]:
+           plate: str, future_s: float = FUTURE_TOLERANCE_S,
+           bbox: tuple[float, float, float, float] = DEFAULT_BBOX,
+           dedup_bloom=None) -> tuple[pd.DataFrame, Position | None]:
     """All fixes of one vehicle in a micro-batch, oldest first: one output row each, and the new state."""
+    min_lat, min_lng, max_lat, max_lng = bbox
     rows = []
+    pending_jump: tuple[int, float, float] | None = None
     if "ingest_ts" not in fixes.columns:
         fixes = fixes.assign(ingest_ts=np.nan)
     for fix in fixes.sort_values("ts", kind="stable").itertuples(index=False):
         row = {"vehicle": fix.vehicle, "plate": plate, "ts": fix.ts, "lat": fix.lat, "lng": fix.lng,
-               "speed_kmh": fix.speed_kmh, "heading": fix.heading, "status": MATCHED, "route_id": None,
-               "direction": None, "dist_along": np.nan, "offset_m": np.nan, "ingest_ts": fix.ingest_ts,
+               "speed_kmh": _sanitize_speed(fix.speed_kmh), "heading": _clean_heading(fix.heading), "status": MATCHED,
+               "route_id": None, "direction": None, "dist_along": np.nan, "offset_m": np.nan,
+               "ingest_ts": fix.ingest_ts,
                "skew_s": fix.ingest_ts - fix.ts if pd.notna(fix.ingest_ts) and pd.notna(fix.ts) else np.nan,
                "source": getattr(fix, "source", "UNKNOWN")}
         found = None
-        if pd.isna(fix.ts) or pd.isna(fix.lat) or pd.isna(fix.lng):
+        if pd.isna(fix.ts) or pd.isna(fix.lat) or pd.isna(fix.lng) or int(fix.ts) < MIN_EPOCH:
             row["status"] = INVALID
-        elif row["skew_s"] < -future_s:
+        elif not (min_lat <= float(fix.lat) <= max_lat and min_lng <= float(fix.lng) <= max_lng):
+            row["status"] = OUTSIDE_CITY
+        elif pd.notna(row["skew_s"]) and row["skew_s"] < -future_s:
             row["status"] = FUTURE
         elif not route_ids:
             row["status"] = UNKNOWN_VEHICLE
+        elif dedup_bloom is not None and dedup_bloom.seen_or_add(f"{fix.vehicle}:{int(fix.ts)}"):
+            row["status"] = DUPLICATE
         elif previous is not None and int(fix.ts) == previous.ts:
             row["status"] = DUPLICATE
         elif previous is not None and int(fix.ts) < previous.ts:
@@ -122,12 +175,30 @@ def ingest(network: Network, route_ids: list[int], fixes: pd.DataFrame, previous
                 row.update(route_id=previous.route_id, direction=previous.direction, dist_along=float(behind[0]),
                            offset_m=float(behind[1]))
         else:
-            found = match(network, route_ids, float(fix.lat), float(fix.lng), previous)
-            if found is None:
+            ts_int, flat, flng = int(fix.ts), float(fix.lat), float(fix.lng)
+            candidate = match(network, route_ids, flat, flng, previous)
+            if candidate is None:
                 row["status"] = OFF_ROUTE
+                pending_jump = None
+            elif _is_gps_jump(previous, ts_int, flat, flng):
+                # Recover if two consecutive on-route fixes agree with each other (previous was an isolated spike).
+                if pending_jump is not None and 0 < ts_int - pending_jump[0] <= MAX_JUMP_GAP_S:
+                    step_kmh = float(haversine_m(pending_jump[1], pending_jump[2], flat, flng)) / (ts_int - pending_jump[0]) * 3.6
+                    if step_kmh <= MAX_SPEED_KMH:
+                        recovered = match(network, route_ids, flat, flng, None)
+                        if recovered is not None:
+                            previous = None
+                            found = recovered
+                if found is None:
+                    row["status"] = GPS_JUMP
+                    pending_jump = (ts_int, flat, flng)
+            else:
+                found = candidate
+                pending_jump = None
         if found is not None:
+            pending_jump = None
             ts = int(fix.ts)
-            speed = float(fix.speed_kmh) if pd.notna(fix.speed_kmh) else derived_speed(previous, ts, fix.lat, fix.lng)
+            speed = _clean_speed(fix.speed_kmh, previous, ts, float(fix.lat), float(fix.lng))
             previous = Position(int(found[0]), int(found[1]), float(found[2]), float(fix.lat), float(fix.lng), speed, ts)
             row.update(route_id=previous.route_id, direction=previous.direction, dist_along=previous.dist_along,
                        offset_m=float(found[3]), speed_kmh=speed)

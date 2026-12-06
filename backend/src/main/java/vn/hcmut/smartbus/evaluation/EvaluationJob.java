@@ -69,17 +69,33 @@ public class EvaluationJob {
     @Column(name = "finished_at")
     private Instant finishedAt;
 
+    @Column(name = "locked_until")
+    private Instant lockedUntil;
+
+    @Column(name = "breakdown_json")
+    private String breakdownJson;
+
+    @Column(name = "processed_count")
+    private Integer processedCount;
+
+    @Column(name = "total_count")
+    private Integer totalCount;
+
     protected EvaluationJob() {
     }
 
-    public void succeed(int samples, RegressionMetrics metrics, Instant at) {
+    public void succeed(int samples, RegressionMetrics metrics, String breakdownJson, Instant at) {
         this.status = Status.SUCCEEDED;
         this.sampleCount = samples;
+        this.processedCount = samples;
+        this.totalCount = samples;
         this.failedSampleCount = 0;
         this.mae = metrics.mae();
         this.rmse = metrics.rmse();
         this.r2 = metrics.r2();
+        this.breakdownJson = breakdownJson;
         this.message = null;
+        this.lockedUntil = null;
         this.finishedAt = at;
     }
 
@@ -88,6 +104,7 @@ public class EvaluationJob {
         this.sampleCount = samples;
         this.failedSampleCount = failedSamples;
         this.message = message.length() > 1000 ? message.substring(0, 1000) : message;
+        this.lockedUntil = null;
         this.finishedAt = at;
     }
 
@@ -145,5 +162,17 @@ public class EvaluationJob {
 
     public Instant getFinishedAt() {
         return finishedAt;
+    }
+
+    public String getBreakdownJson() {
+        return breakdownJson;
+    }
+
+    public Integer getProcessedCount() {
+        return processedCount;
+    }
+
+    public Integer getTotalCount() {
+        return totalCount;
     }
 }

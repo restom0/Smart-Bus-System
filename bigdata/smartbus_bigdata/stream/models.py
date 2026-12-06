@@ -25,13 +25,19 @@ MODEL_BY_CODE = """
     join model_artifact a on a.model_version_id = v.id where v.code = %s"""
 
 
+VALID_OUTPUT_UNITS = {"minutes", "minute", "min", "phút"}
+
+
 def read_package(path: Path) -> ModelSpec:
     with zipfile.ZipFile(path) as package:
         metadata = json.loads(package.read("metadata.json"))
-        if metadata.get("output_unit") != "minutes":
+        unit = str(metadata.get("output_unit") or "").strip().lower()
+        if unit not in VALID_OUTPUT_UNITS:
             raise ValueError(f"{path.name}: output_unit must be minutes")
         onnx = package.read(metadata.get("model_file") or "model.onnx")
-    return ModelSpec(str(metadata["version"]), tuple(metadata["features"]), onnx)
+        validation = metadata.get("validation") or {}
+        conformal = float(validation.get("conformal_q80_offset") or 0.0)
+    return ModelSpec(str(metadata["version"]).strip(), tuple(str(f).strip() for f in metadata["features"]), onnx, conformal)
 
 
 class PackageModels:
@@ -71,7 +77,7 @@ class PostgresModels:
         row = self._query(MODEL_BY_CODE, (code,))
         if row is None:
             raise LookupError(f"model {code} has no artifact")
-        return ModelSpec(row[0], tuple(row[1].split(",")), bytes(row[2]))
+        return ModelSpec(row[0], tuple(f.strip() for f in row[1].split(",") if f.strip()), bytes(row[2]))
 
 
 class ActiveModel:

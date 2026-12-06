@@ -13,7 +13,11 @@ import java.util.TreeMap;
  * encoding. Enough to tell a random forest from a single tree, a linear model or an SVM, whatever the metadata
  * of the package claims (F1 of the 13/10 review).
  */
-public record OnnxStructure(Map<String, Integer> operators, int trees) {
+public record OnnxStructure(Map<String, Integer> operators, int trees, boolean hasBaseValues) {
+
+    public OnnxStructure(Map<String, Integer> operators, int trees) {
+        this(operators, trees, false);
+    }
 
     private static final int MODEL_GRAPH = 7;
     private static final int GRAPH_NODE = 1;
@@ -40,6 +44,7 @@ public record OnnxStructure(Map<String, Integer> operators, int trees) {
     public static OnnxStructure parse(byte[] onnx) {
         Map<String, Integer> operators = new TreeMap<>();
         int trees = 0;
+        boolean hasBaseValues = false;
         Reader model = new Reader(onnx, 0, onnx.length);
         while (model.next()) {
             if (model.number != MODEL_GRAPH || model.wire != LENGTH_DELIMITED) {
@@ -63,6 +68,8 @@ public record OnnxStructure(Map<String, Integer> operators, int trees) {
                             treeIds.addAll(attribute.ints);
                         } else if ("tree_roots".equals(attribute.name)) {
                             treeRoots = attribute.ints.size();
+                        } else if ("base_values".equals(attribute.name)) {
+                            hasBaseValues = true;
                         }
                     }
                 }
@@ -75,7 +82,7 @@ public record OnnxStructure(Map<String, Integer> operators, int trees) {
         if (operators.isEmpty()) {
             throw new IllegalArgumentException("Không tìm thấy phép tính nào trong đồ thị ONNX");
         }
-        return new OnnxStructure(Map.copyOf(operators), trees);
+        return new OnnxStructure(Map.copyOf(operators), trees, hasBaseValues);
     }
 
     private record Attribute(String name, List<Long> ints) {

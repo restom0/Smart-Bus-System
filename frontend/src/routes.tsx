@@ -59,6 +59,22 @@ export const routes: RouteObject[] = [
           { path: "data", lazy: async () => ({ Component: (await import("./pages/admin/DataPage")).DataPage }) },
           { path: "routes/new", lazy: routeEditor },
           { path: "routes/:routeId", lazy: routeEditor },
+          {
+            path: "routes/:routeId/stops/:direction",
+            lazy: async () => ({ Component: (await import("./pages/admin/RouteStopsEditorPage")).RouteStopsEditorPage }),
+          },
+          {
+            path: "routes/:routeId/schedules/:direction",
+            lazy: async () => ({ Component: (await import("./pages/admin/RouteScheduleEditorPage")).RouteScheduleEditorPage }),
+          },
+          {
+            path: "stations/new",
+            lazy: async () => ({ Component: (await import("./pages/admin/StationEditorPage")).StationEditorPage }),
+          },
+          {
+            path: "stations/:stationId",
+            lazy: async () => ({ Component: (await import("./pages/admin/StationEditorPage")).StationEditorPage }),
+          },
           { path: "imports", lazy: async () => ({ Component: (await import("./pages/admin/ImportsPage")).ImportsPage }) },
           { path: "test-sets", lazy: async () => ({ Component: (await import("./pages/admin/TestSetsPage")).TestSetsPage }) },
           {
@@ -69,7 +85,9 @@ export const routes: RouteObject[] = [
             path: "test-sets/:testSetId",
             lazy: async () => ({ Component: (await import("./pages/admin/TestSetDetailPage")).TestSetDetailPage }),
           },
+          { path: "results", lazy: async () => ({ Component: (await import("./pages/ds/ResultsPage")).ResultsPage }) },
           { path: "models", lazy: async () => ({ Component: (await import("./pages/admin/ModelsPage")).ModelsPage }) },
+          { path: "streaming", lazy: async () => ({ Component: (await import("./pages/console/StreamingMonitorPage")).StreamingMonitorPage }) },
         ],
       },
       {
@@ -79,6 +97,7 @@ export const routes: RouteObject[] = [
           { index: true, element: <Navigate to="import" replace /> },
           { path: "import", lazy: async () => ({ Component: (await import("./pages/ds/ModelImportPage")).ModelImportPage }) },
           { path: "results", lazy: async () => ({ Component: (await import("./pages/ds/ResultsPage")).ResultsPage }) },
+          { path: "streaming", lazy: async () => ({ Component: (await import("./pages/console/StreamingMonitorPage")).StreamingMonitorPage }) },
         ],
       },
     ],

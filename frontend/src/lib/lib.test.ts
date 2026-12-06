@@ -1,6 +1,7 @@
+import { sessionStore, storedToken } from "./api";
 import { TEST_SET_COLUMNS } from "./catalog";
 import { checkTestSet, parseCsv } from "./csv";
-import { bytes, hhmmToMinutes, metric } from "./format";
+import { bytes, clock, date, dateTime, hhmmToMinutes, metric, shortDateTime } from "./format";
 import { decodePolyline } from "./polyline";
 
 describe("decodePolyline", () => {
@@ -51,10 +52,41 @@ describe("checkTestSet", () => {
 });
 
 describe("format", () => {
-  it("formats metrics, sizes and times", () => {
+  it("formats metrics, sizes and times and guards invalid dates", () => {
     expect(metric(1.234)).toBe("1.23");
     expect(metric(null)).toBe("—");
     expect(bytes(2_516_582)).toBe("2,4 MB");
     expect(hhmmToMinutes("05:30")).toBe(330);
+    expect(clock("not-a-date")).toBe("—");
+    expect(dateTime("not-a-date")).toBe("—");
+    expect(shortDateTime("not-a-date")).toBe("—");
+    expect(date("not-a-date")).toBe("—");
+  });
+});
+
+describe("sessionStore & storedToken", () => {
+  afterEach(() => {
+    sessionStore.clear();
+  });
+
+  it("drops expired tokens automatically", () => {
+    sessionStore.write({ accessToken: "expired-jwt", expiresAt: "2020-01-01T00:00:00Z" });
+    expect(storedToken()).toBeNull();
+  });
+
+  it("keeps valid tokens even when sessionStorage throws (private mode fallback)", () => {
+    const setSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("QuotaExceededError");
+    });
+    const getSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("SecurityError");
+    });
+    try {
+      sessionStore.write({ accessToken: "mem-jwt", expiresAt: "2099-01-01T00:00:00Z" });
+      expect(storedToken()).toBe("mem-jwt");
+    } finally {
+      setSpy.mockRestore();
+      getSpy.mockRestore();
+    }
   });
 });

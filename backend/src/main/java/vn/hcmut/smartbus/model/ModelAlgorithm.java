@@ -14,8 +14,17 @@ public enum ModelAlgorithm {
 
     RANDOM_FOREST("RandomForestRegressor", ModelVersion.Family.RANDOM_FOREST),
     LINEAR_REGRESSION("LinearRegression", ModelVersion.Family.BASELINE),
+    RIDGE("Ridge", ModelVersion.Family.BASELINE),
+    ELASTIC_NET("ElasticNet", ModelVersion.Family.BASELINE),
     DECISION_TREE("DecisionTreeRegressor", ModelVersion.Family.BASELINE),
-    SVR("SVR", ModelVersion.Family.BASELINE);
+    SVR("SVR", ModelVersion.Family.BASELINE),
+    NYSTROEM_SVR("NystroemLinearSVR", ModelVersion.Family.BASELINE),
+    GRADIENT_BOOSTING("GradientBoostingRegressor", ModelVersion.Family.BASELINE),
+    HIST_GRADIENT_BOOSTING("HistGradientBoostingRegressor", ModelVersion.Family.BASELINE),
+    LIGHTGBM("LGBMRegressor", ModelVersion.Family.BASELINE),
+    KNN_REGRESSOR("KNeighborsRegressor", ModelVersion.Family.BASELINE),
+    MLP_REGRESSOR("MLPRegressor", ModelVersion.Family.BASELINE),
+    SEASONAL_MEDIAN("SeasonalMedianBaseline", ModelVersion.Family.BASELINE);
 
     private final String label;
     private final ModelVersion.Family family;
@@ -51,11 +60,23 @@ public enum ModelAlgorithm {
     /** Why the graph is not a model of this algorithm, or empty when it is. */
     public Optional<String> structureProblem(OnnxStructure structure) {
         boolean matches = switch (this) {
-            case RANDOM_FOREST -> structure.isTreeEnsemble() && structure.trees() >= 2;
+            case RANDOM_FOREST -> structure.isTreeEnsemble() && structure.trees() >= 2 && !structure.hasBaseValues();
             case DECISION_TREE -> structure.isTreeEnsemble() && structure.trees() == 1;
-            case LINEAR_REGRESSION -> !structure.isTreeEnsemble() && !structure.has("SVMRegressor")
+            case GRADIENT_BOOSTING, HIST_GRADIENT_BOOSTING, LIGHTGBM ->
+                    structure.isTreeEnsemble() && structure.trees() >= 2 && structure.hasBaseValues();
+            case LINEAR_REGRESSION, RIDGE, ELASTIC_NET -> !structure.isTreeEnsemble()
+                    && !structure.has("SVMRegressor")
+                    && !structure.has("Relu") && !structure.has("Tanh") && !structure.has("TopK")
                     && (structure.has("LinearRegressor") || structure.has("MatMul") || structure.has("Gemm"));
             case SVR -> structure.has("SVMRegressor");
+            case NYSTROEM_SVR -> !structure.isTreeEnsemble() && !structure.has("SVMRegressor")
+                    && (structure.has("Exp") || structure.has("MatMul") || structure.has("Gemm"));
+            case MLP_REGRESSOR -> (structure.has("MatMul") || structure.has("Gemm"))
+                    && (structure.has("Relu") || structure.has("Tanh") || structure.has("Sigmoid")
+                            || structure.has("Gelu"));
+            case KNN_REGRESSOR -> structure.has("TopK") || structure.has("CDist");
+            case SEASONAL_MEDIAN -> !structure.isTreeEnsemble() && !structure.has("LinearRegressor")
+                    && !structure.has("SVMRegressor") && !structure.operators().isEmpty();
         };
         if (matches) {
             return Optional.empty();

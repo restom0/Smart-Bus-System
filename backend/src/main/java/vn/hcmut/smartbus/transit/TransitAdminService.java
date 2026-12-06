@@ -77,10 +77,17 @@ public class TransitAdminService {
 
     @Transactional(readOnly = true)
     public List<AdminRouteRow> listRoutes(String query) {
-        return routes.searchAll(TextNormalizer.searchKey(query), PageRequest.of(0, ADMIN_LIST_LIMIT)).stream()
+        List<Route> found = routes.searchAll(TextNormalizer.searchKey(query), PageRequest.of(0, ADMIN_LIST_LIMIT));
+        if (found.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Long> stopCounts = routeStops.countStopsByRoutes(found.stream().map(Route::getId).toList()).stream()
+                .collect(Collectors.toMap(c -> c.getRouteId() + ":" + c.getDirection(),
+                        RouteStopRepository.RouteDirectionStopCount::getCount));
+        return found.stream()
                 .map(route -> new AdminRouteRow(route.getId(), route.getCode(), route.getName(), route.getStatus(),
-                        routeStops.countStops(route.getId(), Direction.OUTBOUND),
-                        routeStops.countStops(route.getId(), Direction.INBOUND), route.getUpdatedAt()))
+                        stopCounts.getOrDefault(route.getId() + ":" + Direction.OUTBOUND, 0L),
+                        stopCounts.getOrDefault(route.getId() + ":" + Direction.INBOUND, 0L), route.getUpdatedAt()))
                 .toList();
     }
 
@@ -130,6 +137,77 @@ public class TransitAdminService {
             route.deactivate();
         }
         evictCaches(List.of(routeId));
+    }
+
+    @Transactional
+    public void updateRouteStops(long routeId, int direction, List<StopRef> stops) {
+        if (direction != Direction.OUTBOUND && direction != Direction.INBOUND) {
+            throw ApiException.badRequest("Chiều lộ trình phải là 0 (Lượt đi) hoặc 1 (Lượt về)");
+        }
+        routes.findById(routeId).orElseThrow(() -> ApiException.notFound("Không tìm thấy tuyến"));
+        List<FieldIssue> issues = new ArrayList<>();
+        List<Long> ids = validateStops(stops, "stops", issues);
+        if (ids.size() < 2) {
+            issues.add(new FieldIssue("stops", "Lộ trình cần ít nhất 2 trạm"));
+        }
+        if (!issues.isEmpty()) {
+            throw ApiException.invalid("Lộ trình chưa hợp lệ, chưa được lưu", issues);
+        }
+        replaceDirection(routeId, direction, ids);
+        evictCaches(List.of(routeId));
+    }
+
+    @Transactional
+    public void updateRouteSchedules(long routeId, int direction, List<String> departures) {
+        if (direction != Direction.OUTBOUND && direction != Direction.INBOUND) {
+            throw ApiException.badRequest("Chiều lịch chạy phải là 0 (Lượt đi) hoặc 1 (Lượt về)");
+        }
+        routes.findById(routeId).orElseThrow(() -> ApiException.notFound("Không tìm thấy tuyến"));
+        List<FieldIssue> issues = new ArrayList<>();
+        List<LocalTime> times = parseDepartures(departures, "departures", issues);
+        if (!issues.isEmpty()) {
+            throw ApiException.invalid("Lịch chạy chưa hợp lệ, chưa được lưu", issues);
+        }
+        schedules.deleteByRouteIdAndDirection(routeId, direction);
+        times.forEach(t -> schedules.save(new RouteSchedule(routeId, direction, t)));
+        evictCaches(List.of(routeId));
+    }
+
+    public List<String> generateSchedules(String firstTime, String lastTime, Integer headwayMinutes) {
+        List<FieldIssue> issues = new ArrayList<>();
+        LocalTime start = parseTime(firstTime, "firstTime", issues);
+        LocalTime end = parseTime(lastTime, "lastTime", issues);
+        if (start == null) {
+            issues.add(new FieldIssue("firstTime", "Nhập giờ xuất bến đầu tiên (HH:mm)"));
+        }
+        if (end == null) {
+            issues.add(new FieldIssue("lastTime", "Nhập giờ xuất bến cuối cùng (HH:mm)"));
+        }
+        if (headwayMinutes == null || headwayMinutes < 1 || headwayMinutes > 240) {
+            issues.add(new FieldIssue("headwayMinutes", "Giãn cách phải từ 1 đến 240 phút"));
+        }
+        if (start != null && end != null && end.isBefore(start)) {
+            issues.add(new FieldIssue("lastTime", "Giờ cuối phải sau hoặc bằng giờ đầu"));
+        }
+        if (!issues.isEmpty()) {
+            throw ApiException.invalid("Thông số tạo lịch chạy chưa hợp lệ", issues);
+        }
+        List<String> out = new ArrayList<>();
+        int startMin = start.getHour() * 60 + start.getMinute();
+        int endMin = end.getHour() * 60 + end.getMinute();
+        for (int m = startMin; m <= endMin; m += headwayMinutes) {
+            out.add(String.format("%02d:%02d", m / 60, m % 60));
+        }
+        return out;
+    }
+
+    @Transactional(readOnly = true)
+    public AdminStationRow stationForEdit(long stationId) {
+        Station station = stations.findById(stationId).orElseThrow(() -> ApiException.notFound("Không tìm thấy trạm"));
+        Map<Long, List<String>> routeCodes = routeCodesByStation(List.of(stationId));
+        return new AdminStationRow(station.getId(), station.getCode(), station.getName(),
+                station.getAddress(), station.getLat(), station.getLng(), station.getStatus(),
+                station.getUpdatedAt(), routeCodes.getOrDefault(station.getId(), List.of()));
     }
 
     // Stations -------------------------------------------------------------------------------

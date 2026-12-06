@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -36,12 +37,14 @@ USER_AGENT = "smart-bus-app seed crawler (HCMUT course project)"
 class Client:
     """GET with an on-disk cache, a pause between network calls and a few retries."""
 
-    def __init__(self, out: Path, delay_s: float, refresh: bool, opener=urllib.request.urlopen, sleep=time.sleep):
+    def __init__(self, out: Path, delay_s: float, refresh: bool, opener=urllib.request.urlopen, sleep=time.sleep,
+                 allow_http: bool = False):
         self.raw = out / "raw"
         self.delay_s = delay_s
         self.refresh = refresh
         self.opener = opener
         self.sleep = sleep
+        self.allow_http = allow_http
         self.base = BASE_URL
         self.fetched = 0
         self.cached = 0
@@ -67,9 +70,11 @@ class Client:
                 self.sleep(self.delay_s)
                 return value
             except (urllib.error.URLError, TimeoutError, ConnectionError, json.JSONDecodeError) as error:
-                if attempt == 0 and self.base == BASE_URL and isinstance(error, urllib.error.URLError) and not \
-                        isinstance(error, urllib.error.HTTPError):
-                    self.base = FALLBACK_URL  # https refused: the site itself also calls plain http
+                if (attempt == 0 and self.allow_http and self.base == BASE_URL
+                        and isinstance(error, urllib.error.URLError)
+                        and not isinstance(error, urllib.error.HTTPError)):
+                    print(f"WARNING: HTTPS failed ({error}); falling back to plaintext {FALLBACK_URL}", file=sys.stderr)
+                    self.base = FALLBACK_URL
                     continue
                 if attempt == 3:
                     self.errors.append({"url": suffix, "error": f"{type(error).__name__}: {error}"})
@@ -113,10 +118,11 @@ def main() -> None:
     parser.add_argument("--routes", help="comma separated RouteId, default: every route")
     parser.add_argument("--delay", type=float, default=0.3, help="seconds between two network calls")
     parser.add_argument("--refresh", action="store_true", help="download again what is cached")
+    parser.add_argument("--allow-http", action="store_true", help="allow fallback to plain HTTP if HTTPS is refused")
     args = parser.parse_args()
 
     started = datetime.now(timezone.utc)
-    client = Client(args.out, args.delay, args.refresh)
+    client = Client(args.out, args.delay, args.refresh, allow_http=args.allow_http)
     routes = [int(r) for r in args.routes.split(",")] if args.routes else None
     counts = crawl(client, routes)
     manifest = {

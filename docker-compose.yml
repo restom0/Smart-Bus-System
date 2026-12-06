@@ -54,12 +54,19 @@ services:
       APP_CORS_ALLOWED_ORIGINS: http://localhost:8081
       APP_INGEST_API_KEY: ${APP_INGEST_API_KEY:-}
       APP_SIMULATOR_ENABLED: ${APP_SIMULATOR_ENABLED:-true}
+      APP_ALLOW_NON_RF_ACTIVATION: ${APP_ALLOW_NON_RF_ACTIVATION:-false}
+      APP_STREAMING_METRICS_DIR: ${APP_STREAMING_METRICS_DIR:-/metrics}
       APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:-admin}
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
       APP_SCIENTIST_USERNAME: ${APP_SCIENTIST_USERNAME:-scientist}
       APP_SCIENTIST_PASSWORD: ${APP_SCIENTIST_PASSWORD:-}
     expose:
       - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080 && printf \"GET /actuator/health HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q UP <&3'"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
 
   web:
     build:
@@ -67,7 +74,8 @@ services:
       dockerfile: frontend/Dockerfile
     image: ${WEB_IMAGE:-smart-bus-web:local}
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
       API_UPSTREAM: http://backend:8080
     ports:

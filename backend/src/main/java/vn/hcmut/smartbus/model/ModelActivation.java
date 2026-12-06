@@ -41,15 +41,25 @@ public class ModelActivation {
     @Column(name = "performed_at", nullable = false)
     private Instant performedAt;
 
+    @Column(name = "reason")
+    private String reason;
+
     protected ModelActivation() {
     }
 
     public ModelActivation(Long previousModelId, Long newModelId, Action action, String performedBy, Instant at) {
+        this(previousModelId, newModelId, action, performedBy, at, null);
+    }
+
+    public ModelActivation(Long previousModelId, Long newModelId, Action action, String performedBy, Instant at,
+            String reason) {
         this.previousModelId = previousModelId;
         this.newModelId = newModelId;
         this.action = action;
         this.performedBy = performedBy;
         this.performedAt = at;
+        this.reason = reason == null || reason.isBlank() ? null
+                : reason.trim().length() > 500 ? reason.trim().substring(0, 500) : reason.trim();
     }
 
     public Long getId() {
@@ -74,5 +84,9 @@ public class ModelActivation {
 
     public Instant getPerformedAt() {
         return performedAt;
+    }
+
+    public String getReason() {
+        return reason;
     }
 }

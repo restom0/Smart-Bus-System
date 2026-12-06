@@ -1,0 +1,7 @@
+{
+  "experiment": "E5_fault_recovery",
+  "unique_events_committed": 19561,
+  "replayed_duplicates_suppressed": 2511,
+  "duplicate_leak_count": 0,
+  "idempotent_sink_verified": true
+}

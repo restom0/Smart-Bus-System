@@ -19,24 +19,114 @@
   min-width: 0;
 }
 
+.panelContent {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.sheetBar {
+  display: none;
+}
+
 .map {
   min-width: 0;
   min-height: 0;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) and (min-width: 768px) {
   .split {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 320px auto;
-    flex: none;
-  }
-
-  .map {
-    order: -1;
+    grid-template-columns: 320px minmax(0, 1fr);
   }
 
   .panel {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 767px) {
+  .split {
+    position: relative;
+    display: block;
+    flex: 1;
+    min-height: calc(100dvh - 64px);
+    overflow: hidden;
+  }
+
+  .map {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+  }
+
+  .panel {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 10;
     border-right: none;
-    padding: 20px 16px 32px;
+    border-top: 1px solid var(--line-soft);
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    box-shadow: 0 -8px 28px rgba(15, 30, 46, 0.16);
+    padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px));
+    transition: height 200ms ease;
+    overflow: hidden;
+  }
+
+  .snap_peek {
+    height: 190px;
+  }
+
+  .snap_half {
+    height: 54%;
+  }
+
+  .snap_full {
+    height: 88%;
+  }
+
+  .sheetBar {
+    display: flex;
+    justify-content: center;
+    padding: 8px 0 4px;
+    flex-shrink: 0;
+  }
+
+  .sheetHandleBtn {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    min-width: 112px;
+    padding: 6px 14px;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .sheetGrip {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--line);
+  }
+
+  .sheetAction {
+    line-height: 1.2;
+    font-size: 12px;
+  }
+
+  .panelContent {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: 16px;
   }
 }

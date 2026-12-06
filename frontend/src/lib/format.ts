@@ -21,30 +21,40 @@ const DATE = new Intl.DateTimeFormat("vi-VN", {
   timeZone: "Asia/Ho_Chi_Minh",
 });
 
-export function clock(value: string | Date | null | undefined): string {
-  return value ? TIME.format(new Date(value)) : "—";
+function validDate(value: string | Date | null | undefined): Date | null {
+  if (!value) return null;
+  const parsed = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(parsed.getTime()) ? parsed : null;
 }
 
-function dateTimeParts(value: string): Record<string, string> {
-  return Object.fromEntries(DATE_TIME.formatToParts(new Date(value)).map((part) => [part.type, part.value]));
+export function clock(value: string | Date | null | undefined): string {
+  const parsed = validDate(value);
+  return parsed ? TIME.format(parsed) : "—";
+}
+
+function dateTimeParts(parsed: Date): Record<string, string> {
+  return Object.fromEntries(DATE_TIME.formatToParts(parsed).map((part) => [part.type, part.value]));
 }
 
 /** "dd/MM/yyyy HH:mm" in Ho Chi Minh City time, whatever the browser locale. */
 export function dateTime(value: string | null | undefined): string {
-  if (!value) return "—";
-  const parts = dateTimeParts(value);
+  const parsed = validDate(value);
+  if (!parsed) return "—";
+  const parts = dateTimeParts(parsed);
   return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
 /** "dd/MM HH:mm" for narrow tables. */
 export function shortDateTime(value: string | null | undefined): string {
-  if (!value) return "—";
-  const parts = dateTimeParts(value);
+  const parsed = validDate(value);
+  if (!parsed) return "—";
+  const parts = dateTimeParts(parsed);
   return `${parts.day}/${parts.month} ${parts.hour}:${parts.minute}`;
 }
 
 export function date(value: string | null | undefined): string {
-  return value ? DATE.format(new Date(value)) : "—";
+  const parsed = validDate(value);
+  return parsed ? DATE.format(parsed) : "—";
 }
 
 export function metric(value: number | null | undefined, digits = 2): string {
@@ -76,4 +86,28 @@ export function minutesNowInVietnam(now = new Date()): number {
 export function hhmmToMinutes(value: string): number {
   const [h, m] = value.split(":").map(Number);
   return h * 60 + m;
+}
+
+/** Relative age text for live vehicle positions (Figma P1-6 / BR-04). */
+export function relativeAge(observedAt: string | null | undefined, nowMs: number): string {
+  if (!observedAt) return "—";
+  const ts = Date.parse(observedAt);
+  if (!Number.isFinite(ts)) return "—";
+  const seconds = Math.max(0, Math.floor((nowMs - ts) / 1000));
+  if (seconds < 5) return "vừa cập nhật";
+  if (seconds < 60) return `${seconds} giây trước`;
+  const minutes = Math.floor(seconds / 60);
+  const rem = seconds % 60;
+  if (minutes < 60) return rem > 0 ? `${minutes} phút ${rem} giây trước` : `${minutes} phút trước`;
+  const hours = Math.floor(minutes / 60);
+  return `${hours} giờ trước`;
+}
+
+/** Formats vehicle ETA pill for map display: never "0 phút" (BR-05) and never "± N" (BR-09). */
+export function formatMapEtaPill(state?: "MINUTES" | "ARRIVING" | "UNAVAILABLE", minutes?: number | null): string | null {
+  if (state === "ARRIVING") return "Xe sắp đến";
+  if (state === "MINUTES" && minutes != null) {
+    return minutes <= 0 ? "Xe sắp đến" : `${Math.round(minutes)} phút`;
+  }
+  return null;
 }

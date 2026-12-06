@@ -2,6 +2,7 @@ package vn.hcmut.smartbus.prediction;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import ai.onnxruntime.NodeInfo;
 import ai.onnxruntime.OnnxTensor;
@@ -10,6 +11,8 @@ import ai.onnxruntime.OrtEnvironment;
 import ai.onnxruntime.OrtException;
 import ai.onnxruntime.OrtSession;
 import ai.onnxruntime.TensorInfo;
+
+import vn.hcmut.smartbus.model.OnnxTreeEnsemble;
 
 /**
  * A regression model exported by the training pipeline (skl2onnx): one float input of shape [N, features] and
@@ -21,12 +24,15 @@ public final class OnnxModel implements AutoCloseable {
     private final OrtSession session;
     private final String inputName;
     private final List<String> features;
+    private final OnnxTreeEnsemble treeEnsemble;
 
-    private OnnxModel(OrtEnvironment environment, OrtSession session, String inputName, List<String> features) {
+    private OnnxModel(OrtEnvironment environment, OrtSession session, String inputName, List<String> features,
+            OnnxTreeEnsemble treeEnsemble) {
         this.environment = environment;
         this.session = session;
         this.inputName = inputName;
         this.features = List.copyOf(features);
+        this.treeEnsemble = treeEnsemble;
     }
 
     public static OnnxModel load(byte[] onnx, List<String> features) throws OrtException {
@@ -49,11 +55,27 @@ public final class OnnxModel implements AutoCloseable {
                 throw new IllegalArgumentException("Đầu vào của mô hình không khớp " + features.size() + " đặc trưng");
             }
         }
-        return new OnnxModel(environment, session, inputName, features);
+        return new OnnxModel(environment, session, inputName, features, OnnxTreeEnsemble.parse(onnx).orElse(null));
     }
 
     public List<String> features() {
         return features;
+    }
+
+    public Optional<OnnxTreeEnsemble> treeEnsemble() {
+        return Optional.ofNullable(treeEnsemble);
+    }
+
+    /** Per-input P10–P90 half-widths across all trees in a Random Forest, or null when not a tree ensemble. */
+    public double[] p10p90HalfWidths(float[][] rows) {
+        if (treeEnsemble == null || rows.length == 0) {
+            return null;
+        }
+        double[] out = new double[rows.length];
+        for (int i = 0; i < rows.length; i++) {
+            out[i] = treeEnsemble.p10p90HalfWidth(rows[i]);
+        }
+        return out;
     }
 
     public float[] predict(float[][] rows) throws OrtException {

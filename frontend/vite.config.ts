@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 
 // In development the API is proxied, so the browser talks to one origin like it does behind nginx or Vercel.
 export default defineConfig({
+  cacheDir: process.env.VITE_CACHE_DIR || "node_modules/.vite",
   plugins: [react()],
   server: {
     port: 5173,

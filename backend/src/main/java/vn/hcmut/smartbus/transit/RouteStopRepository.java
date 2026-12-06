@@ -19,6 +19,18 @@ public interface RouteStopRepository extends JpaRepository<RouteStop, Long> {
     @Query("select count(rs) from RouteStop rs where rs.routeId = :routeId and rs.direction = :direction")
     long countStops(@Param("routeId") Long routeId, @Param("direction") int direction);
 
+    @Query("""
+            select rs.routeId as routeId, rs.direction as direction, count(rs) as count
+            from RouteStop rs where rs.routeId in :routeIds
+            group by rs.routeId, rs.direction""")
+    List<RouteDirectionStopCount> countStopsByRoutes(@Param("routeIds") Collection<Long> routeIds);
+
+    interface RouteDirectionStopCount {
+        Long getRouteId();
+        int getDirection();
+        long getCount();
+    }
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from RouteStop rs where rs.routeId = :routeId and rs.direction = :direction")
     void deleteDirection(@Param("routeId") Long routeId, @Param("direction") int direction);

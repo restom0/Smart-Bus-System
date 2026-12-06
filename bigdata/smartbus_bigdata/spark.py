@@ -17,7 +17,6 @@ def session(settings: Settings, app: str, cores: int | None = None):
     builder = (SparkSession.builder.appName(app).master(master)
                .config("spark.sql.session.timeZone", "UTC")
                .config("spark.sql.shuffle.partitions", str(spark_cfg["shuffle_partitions"]))
-               .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
                .config("spark.sql.execution.arrow.pyspark.enabled", "true")
                .config("spark.sql.adaptive.enabled", "true")
                .config("spark.driver.memory", str(spark_cfg["driver_memory"])))

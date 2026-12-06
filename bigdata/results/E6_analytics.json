@@ -1,0 +1,97 @@
+{
+  "experiment": "E6_analytics",
+  "lsh_recovered": [
+    [
+      "route:1:dir0",
+      0.7551
+    ]
+  ],
+  "svd_anomalies": 4,
+  "svd_top_anomaly": {
+    "route_id": 1,
+    "time_slot": "8",
+    "observed_kmh": 4.5,
+    "expected_kmh": 10.87,
+    "residual_kmh": -6.37,
+    "z_score": -12.64
+  },
+  "graph_nodes": 5959,
+  "top_pagerank_stations": [
+    {
+      "station_id": 7274,
+      "pagerank": 0.001018
+    },
+    {
+      "station_id": 35,
+      "pagerank": 0.000926
+    },
+    {
+      "station_id": 7276,
+      "pagerank": 0.000905
+    },
+    {
+      "station_id": 7273,
+      "pagerank": 0.000885
+    },
+    {
+      "station_id": 7275,
+      "pagerank": 0.000833
+    }
+  ],
+  "ppr_community": {
+    "seed": 7274,
+    "size": 150,
+    "conductance": 0.0868
+  },
+  "delay_rules_count": 14,
+  "top_delay_rule": {
+    "antecedent": [
+      "03"
+    ],
+    "consequent": [
+      "08"
+    ],
+    "support": 0.25,
+    "confidence": 1.0,
+    "lift": 4.0,
+    "count": 20
+  },
+  "bfr_bottleneck_clusters": [
+    {
+      "cluster_id": 0,
+      "count": 120,
+      "centroid": [
+        10.771934,
+        106.697987
+      ],
+      "std": [
+        0.000503,
+        0.000485
+      ]
+    },
+    {
+      "cluster_id": 1,
+      "count": 100,
+      "centroid": [
+        10.754998,
+        106.664942
+      ],
+      "std": [
+        0.000598,
+        0.000621
+      ]
+    },
+    {
+      "cluster_id": 2,
+      "count": 90,
+      "centroid": [
+        10.848002,
+        106.77399
+      ],
+      "std": [
+        0.000481,
+        0.000537
+      ]
+    }
+  ]
+}

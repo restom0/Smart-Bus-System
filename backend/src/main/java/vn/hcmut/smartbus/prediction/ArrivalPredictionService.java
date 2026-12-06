@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import vn.hcmut.smartbus.config.AppProperties;
+import vn.hcmut.smartbus.model.ModelVersion;
 import vn.hcmut.smartbus.prediction.ActiveModelProvider.LoadedModel;
 import vn.hcmut.smartbus.prediction.PredictionDtos.Arrival;
 import vn.hcmut.smartbus.prediction.PredictionDtos.ArrivalGroup;
@@ -103,16 +104,29 @@ public class ArrivalPredictionService {
                     .limit(properties.prediction().maxStopsAhead())
                     .toList();
             int passed = shape.get().lastPassedSeq(position.distanceAlongM());
+            float[][] rows = buildRows(model.get(), position, passed, ahead);
             float[] minutes;
+            double[] halfWidths;
             try {
-                minutes = predict(model.get(), position, passed, ahead);
+                minutes = model.get().model().predict(rows);
+                halfWidths = model.get().family() == ModelVersion.Family.RANDOM_FOREST
+                        ? model.get().model().p10p90HalfWidths(rows)
+                        : null;
             } catch (Exception ex) {
                 log.warn("Prediction failed for {}", plate, ex);
                 return vehicleResult(position, routeCode, VehicleState.MODEL_UNAVAILABLE, MODEL_UNAVAILABLE, null,
                         List.of());
             }
-            List<StopPrediction> stops = stopPredictions(ahead, minutes, position.observedAt(), now,
-                    properties.prediction().maxMinutes());
+            List<LocalTime> departures = schedules.findByRouteIdOrderByDirectionAscDepartureTimeAsc(position.routeId())
+                    .stream()
+                    .filter(s -> s.getDirection() == position.direction())
+                    .map(RouteSchedule::getDepartureTime)
+                    .toList();
+            double totalDistanceM = shape.get().stops().isEmpty() ? 0
+                    : shape.get().stops().getLast().distanceM();
+            int typicalTripMin = route.get().typicalTripMinutes();
+            List<StopPrediction> stops = stopPredictions(ahead, minutes, halfWidths, position.observedAt(), now,
+                    properties.prediction().maxMinutes(), model.get(), departures, totalDistanceM, typicalTripMin);
             return vehicleResult(position, routeCode, VehicleState.OK, null, model.get().code(), stops);
         }
     }
@@ -123,14 +137,78 @@ public class ArrivalPredictionService {
      */
     static List<StopPrediction> stopPredictions(List<StopOnShape> stops, float[] minutes, Instant observedAt,
             Instant now, int maxMinutes) {
+        return stopPredictions(stops, minutes, null, observedAt, now, maxMinutes, null, List.of(), 0, 0);
+    }
+
+    static List<StopPrediction> stopPredictions(List<StopOnShape> stops, float[] minutes, Instant observedAt,
+            Instant now, int maxMinutes, LoadedModel model, List<LocalTime> departures, double totalDistanceM) {
+        return stopPredictions(stops, minutes, null, observedAt, now, maxMinutes, model, departures, totalDistanceM, 0);
+    }
+
+    static List<StopPrediction> stopPredictions(List<StopOnShape> stops, float[] minutes, double[] halfWidths,
+            Instant observedAt, Instant now, int maxMinutes, LoadedModel model, List<LocalTime> departures,
+            double totalDistanceM, int typicalTripMinutes) {
         List<StopPrediction> result = new ArrayList<>();
         for (int i = 0; i < stops.size(); i++) {
             StopOnShape stop = stops.get(i);
             PredictionRules.Estimate estimate = PredictionRules.apply(minutes[i], observedAt, now, maxMinutes);
+            Double rawHalfWidth = halfWidths != null && i < halfWidths.length ? halfWidths[i] : null;
+            Integer spread = plusMinusMinutes(estimate, model, rawHalfWidth);
+            String scheduledEta = estimate.eta() != null
+                    ? nearestScheduledStopTime(departures, stop.distanceM(), totalDistanceM, typicalTripMinutes,
+                            estimate.eta())
+                    : null;
             result.add(new StopPrediction(stop.seq(), stop.stationId(), stop.name(), estimate.state(),
-                    estimate.minutes(), formatEta(estimate.eta()), message(estimate.state()), estimate.eta()));
+                    estimate.minutes(), spread, formatEta(estimate.eta()), scheduledEta, null,
+                    message(estimate.state()), estimate.eta()));
         }
         return result;
+    }
+
+    /**
+     * BR-09: per-input integer ± spread (>= 1 min) from Random Forest trees' P10–P90 half-width plus Split Conformal
+     * calibration offset when present; hidden for non-forest models and non-MINUTES states.
+     */
+    static Integer plusMinusMinutes(PredictionRules.Estimate estimate, LoadedModel model) {
+        return plusMinusMinutes(estimate, model, null);
+    }
+
+    static Integer plusMinusMinutes(PredictionRules.Estimate estimate, LoadedModel model, Double rawTreeHalfWidth) {
+        if (estimate.state() != PredictionRules.State.MINUTES || estimate.minutes() == null
+                || model == null || model.family() != ModelVersion.Family.RANDOM_FOREST) {
+            return null;
+        }
+        if (rawTreeHalfWidth != null && Double.isFinite(rawTreeHalfWidth)) {
+            double conformal = model.conformalQ80Offset() != null ? model.conformalQ80Offset() : 0.0;
+            return Math.max(1, (int) Math.round(rawTreeHalfWidth + conformal));
+        }
+        double base = model.calibratedSpread() != null ? model.calibratedSpread() : 1.5;
+        return Math.max(1, (int) Math.round(base));
+    }
+
+    private static String nearestScheduledStopTime(List<LocalTime> departures, double stopDistanceM,
+            double totalDistanceM, int typicalTripMinutes, Instant predictedEta) {
+        if (departures == null || departures.isEmpty() || totalDistanceM <= 0) {
+            return null;
+        }
+        // P2-2: interpolate stop offset using the route's typicalTripMinutes along totalDistanceM.
+        long offsetSeconds = typicalTripMinutes > 0
+                ? Math.round((stopDistanceM / Math.max(totalDistanceM, 1.0)) * typicalTripMinutes * 60.0)
+                : Math.round((stopDistanceM / 20_000.0) * 3600.0);
+        LocalTime targetLocal = predictedEta.atZone(FeatureCatalog.LOCAL_ZONE).toLocalTime();
+        int targetSec = targetLocal.toSecondOfDay();
+        LocalTime best = null;
+        int bestDiff = Integer.MAX_VALUE;
+        for (LocalTime dep : departures) {
+            LocalTime stopTime = dep.plusSeconds(offsetSeconds);
+            int diff = Math.abs(stopTime.toSecondOfDay() - targetSec);
+            diff = Math.min(diff, 86_400 - diff);
+            if (diff < bestDiff) {
+                bestDiff = diff;
+                best = stopTime;
+            }
+        }
+        return best == null || bestDiff > 3600 ? null : HH_MM.format(best);
     }
 
     public StationArrivals forStation(long stationId) {
@@ -148,14 +226,18 @@ public class ArrivalPredictionService {
                             .stream()
                             .filter(p -> p.distanceAlongM() < target.get().distanceM() - AT_STOP_TOLERANCE_M)
                             .toList();
+                    List<VehiclePosition> live = new ArrayList<>();
                     for (VehiclePosition position : approaching) {
                         if (isStale(position, now)) {
                             candidates.add(unavailable(position, STALE));
                         } else if (model.isEmpty()) {
                             candidates.add(unavailable(position, MODEL_UNAVAILABLE));
                         } else {
-                            candidates.add(predictArrival(model.get(), shape.get(), target.get(), position, now));
+                            live.add(position);
                         }
+                    }
+                    if (!live.isEmpty() && model.isPresent()) {
+                        candidates.addAll(predictArrivalsBatch(model.get(), shape.get(), target.get(), live, now));
                     }
                 }
                 List<Arrival> arrivals = candidates.stream()
@@ -187,31 +269,49 @@ public class ArrivalPredictionService {
     }
 
     private RankedArrival unavailable(VehiclePosition position, String reason) {
-        return new RankedArrival(new Arrival(position.plate(), PredictionRules.State.UNAVAILABLE, null, null,
+        return new RankedArrival(new Arrival(position.plate(), PredictionRules.State.UNAVAILABLE, null, null, null,
                 position.observedAt(), reason, null, validUntil(position), position.source()), null);
     }
 
-    private RankedArrival predictArrival(LoadedModel model, DirectionGeometry shape, StopOnShape target,
-            VehiclePosition position, Instant now) {
+    private List<RankedArrival> predictArrivalsBatch(LoadedModel model, DirectionGeometry shape, StopOnShape target,
+            List<VehiclePosition> livePositions, Instant now) {
         try {
-            int passed = shape.lastPassedSeq(position.distanceAlongM());
-            float minutes = predict(model, position, passed, List.of(target))[0];
-            PredictionRules.Estimate estimate = PredictionRules.apply(minutes, position.observedAt(), now,
-                    properties.prediction().maxMinutes());
-            if (estimate.state() == PredictionRules.State.UNAVAILABLE) {
-                return unavailable(position, CANNOT_PREDICT);
+            float[][] rows = new float[livePositions.size()][];
+            for (int i = 0; i < livePositions.size(); i++) {
+                VehiclePosition position = livePositions.get(i);
+                int passed = shape.lastPassedSeq(position.distanceAlongM());
+                rows[i] = FeatureCatalog.row(FeatureCatalog.values(position.routeId(), position.direction(),
+                        Math.max(1, target.seq() - passed), target.distanceM() - position.distanceAlongM(),
+                        position.observedAt(), position.speedKmh()), model.model().features());
             }
-            return new RankedArrival(new Arrival(position.plate(), estimate.state(), estimate.minutes(),
-                    formatEta(estimate.eta()), position.observedAt(), null, estimate.eta(), validUntil(position),
-                    position.source()), estimate.eta());
+            float[] out = model.model().predict(rows);
+            double[] halfWidths = model.family() == ModelVersion.Family.RANDOM_FOREST
+                    ? model.model().p10p90HalfWidths(rows)
+                    : null;
+            List<RankedArrival> results = new ArrayList<>(livePositions.size());
+            for (int i = 0; i < livePositions.size(); i++) {
+                VehiclePosition position = livePositions.get(i);
+                PredictionRules.Estimate estimate = PredictionRules.apply(out[i], position.observedAt(), now,
+                        properties.prediction().maxMinutes());
+                if (estimate.state() == PredictionRules.State.UNAVAILABLE) {
+                    results.add(unavailable(position, CANNOT_PREDICT));
+                } else {
+                    Double rawHalfWidth = halfWidths != null && i < halfWidths.length ? halfWidths[i] : null;
+                    Integer spread = plusMinusMinutes(estimate, model, rawHalfWidth);
+                    results.add(new RankedArrival(new Arrival(position.plate(), estimate.state(), estimate.minutes(),
+                            spread, formatEta(estimate.eta()), position.observedAt(), null, estimate.eta(),
+                            validUntil(position), position.source()), estimate.eta()));
+                }
+            }
+            return results;
         } catch (Exception ex) {
-            log.warn("Prediction failed for {}", position.plate(), ex);
-            return unavailable(position, CANNOT_PREDICT);
+            log.warn("Batch prediction failed on station {}", target.stationId(), ex);
+            return livePositions.stream().map(pos -> unavailable(pos, CANNOT_PREDICT)).toList();
         }
     }
 
-    private static float[] predict(LoadedModel model, VehiclePosition position, int passedSeq, List<StopOnShape> stops)
-            throws ai.onnxruntime.OrtException {
+    private static float[][] buildRows(LoadedModel model, VehiclePosition position, int passedSeq,
+            List<StopOnShape> stops) {
         float[][] rows = new float[stops.size()][];
         for (int i = 0; i < stops.size(); i++) {
             StopOnShape stop = stops.get(i);
@@ -219,7 +319,7 @@ public class ArrivalPredictionService {
                     Math.max(1, stop.seq() - passedSeq), stop.distanceM() - position.distanceAlongM(),
                     position.observedAt(), position.speedKmh()), model.model().features());
         }
-        return model.model().predict(rows);
+        return rows;
     }
 
     private String nextDeparture(long routeId, int direction, Instant now) {

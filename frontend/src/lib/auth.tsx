@@ -1,3 +1,4 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { api, sessionStore } from "./api";
@@ -21,12 +22,14 @@ function restore(): CurrentUser | null {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useContext(QueryClientContext);
   const [user, setUser] = useState<CurrentUser | null>(restore);
 
   const logout = useCallback(() => {
     sessionStore.clear();
+    queryClient?.clear();
     setUser(null);
-  }, []);
+  }, [queryClient]);
 
   const login = useCallback(async (username: string, password: string) => {
     const session = await api<TokenResponse>("/api/v1/auth/login", { body: { username, password } });

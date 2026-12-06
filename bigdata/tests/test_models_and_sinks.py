@@ -96,3 +96,47 @@ def test_positions_use_the_backend_keys_and_fields():
     assert calls[0][2]["mapping"]["distanceAlongM"] == "2000.0"  # the latest fix wins
     assert ("sadd", ("smartbus:route-veh:128:1", "488439849E64"), {}) in calls
     assert calls[-1][0] == "execute"
+
+
+class AtomicRedis:
+    """Fake Redis implementing eval() to verify monotonic observedAt ordering across micro-batches."""
+
+    def __init__(self):
+        self.store: dict[str, dict[str, str]] = {}
+        self.routes: dict[str, set[str]] = {}
+
+    def eval(self, script, numkeys, veh_key, route_key, plate_key, observed_at, retention, *flat):
+        current = int(self.store.get(veh_key, {}).get("observedAt", "0"))
+        if current > int(observed_at):
+            return 0
+        fields = dict(zip(flat[0::2], flat[1::2]))
+        self.store[veh_key] = fields
+        self.routes.setdefault(route_key, set()).add(plate_key)
+        return 1
+
+    def pipeline(self, transaction=False):
+        outer = self
+
+        class _Pipe:
+            def __init__(self):
+                self._ops = []
+
+            def eval(self, *args):
+                self._ops.append(args)
+
+            def execute(self):
+                return [outer.eval(*args) for args in self._ops]
+
+        return _Pipe()
+
+
+def test_atomic_redis_never_overwrites_newer_position_with_older_batch():
+    client = AtomicRedis()
+    assert write_positions(client, [row(100, dist_along=1500.0)], 1800) == 1
+    assert client.store["smartbus:veh:488439849E64"]["observedAt"] == "100000"
+    # Replayed/delayed micro-batch with older ts=80 must be rejected (returns 0 written)
+    assert write_positions(client, [row(80, dist_along=900.0)], 1800) == 0
+    assert client.store["smartbus:veh:488439849E64"]["distanceAlongM"] == "1500.0"
+    # Newer ts=120 succeeds
+    assert write_positions(client, [row(120, dist_along=1800.0)], 1800) == 1
+    assert client.store["smartbus:veh:488439849E64"]["distanceAlongM"] == "1800.0"

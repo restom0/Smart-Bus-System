@@ -13,6 +13,29 @@ export function Spinner({ label = "Đang tải" }: { label?: string }) {
   );
 }
 
+/** Shared skeleton placeholder (shimmer turns off under prefers-reduced-motion). */
+export function Skeleton({ lines = 3, height = 16 }: { lines?: number; height?: number }) {
+  return (
+    <div className="stack" style={{ gap: 10, padding: "8px 0" }} role="status" aria-label="Đang tải dữ liệu">
+      {Array.from({ length: lines }).map((_, i) => (
+        <div
+          key={i}
+          className="skeleton-line"
+          style={{ height, width: i === lines - 1 ? "68%" : "100%" }}
+          aria-hidden="true"
+        />
+      ))}
+    </div>
+  );
+}
+
+/** Sets document.title per route for accessibility and browser history (A8). */
+export function usePageTitle(title: string) {
+  useEffect(() => {
+    document.title = title ? `${title} — Smart Bus App` : "Smart Bus App";
+  }, [title]);
+}
+
 export function EmptyState({ icon = "search", title, children }: { icon?: IconName; title: string; children?: ReactNode }) {
   return (
     <div className="empty">
@@ -43,7 +66,7 @@ export function Alert({ tone, title, children, icon }: {
   );
 }
 
-export function ErrorAlert({ error }: { error: unknown }) {
+export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   if (!error) return null;
   const message = error instanceof ApiError ? error.message : "Không kết nối được máy chủ";
   return (
@@ -54,6 +77,11 @@ export function ErrorAlert({ error }: { error: unknown }) {
             <li key={i}>{issue.message}</li>
           ))}
         </ul>
+      )}
+      {onRetry && (
+        <div style={{ marginTop: 8 }}>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onRetry}>Thử lại</button>
+        </div>
       )}
     </Alert>
   );
@@ -70,29 +98,31 @@ export function PositionSourceBadge({ source }: { source: PositionSource | undef
   return <span className={`badge ${source === "LIVE" ? "badge-muted" : "badge-warn"}`}>{label}</span>;
 }
 
-/** Minutes, "Xe sắp đến" or "Chưa thể dự đoán" (BR-03, BR-05, BR-06). */
-export function Estimate({ state, minutes, eta, compact }: {
+/** Minutes, "Xe sắp đến" or "Chưa thể dự đoán" (BR-03, BR-05, BR-06, BR-09). */
+export function Estimate({ state, minutes, plusMinusMinutes, eta, compact }: {
   state: "MINUTES" | "ARRIVING" | "UNAVAILABLE";
   minutes: number | null;
+  plusMinusMinutes?: number | null;
   eta: string | null;
   compact?: boolean;
 }) {
   if (state === "ARRIVING") {
     return <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
       <span className="badge badge-best" style={{ height: compact ? 26 : 30 }}>Xe sắp đến</span>
-      {eta && <span className="mono muted" style={{ fontSize: 13 }}>Đến {eta}</span>}
+      {eta && <span className="mono muted" style={{ fontSize: 12 }}>Đến {eta}</span>}
     </span>;
   }
   if (state === "UNAVAILABLE" || minutes === null) {
     return <span className="badge badge-muted">Chưa thể dự đoán</span>;
   }
+  const spread = plusMinusMinutes != null && plusMinusMinutes >= 1 ? ` ± ${Math.round(plusMinusMinutes)}` : "";
   return (
     <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
       <span className="minutes">
-        <b>{minutes}</b>
+        <b>{minutes}{spread}</b>
         <span>phút</span>
       </span>
-      {eta && <span className="mono muted" style={{ fontSize: 13 }}>Đến {eta}</span>}
+      {eta && <span className="mono muted" style={{ fontSize: 12 }}>Đến {eta}</span>}
     </span>
   );
 }
@@ -107,8 +137,15 @@ export function InfoPopover({ label, title, children }: { label: string; title: 
     const close = (event: MouseEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
     };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [open]);
   return (
     <span ref={ref} style={{ position: "relative", display: "inline-flex", alignItems: "center", gap: 8 }}>
@@ -149,11 +186,39 @@ export function Dialog({ title, subtitle, danger, wide, children, onClose }: {
   }, [onClose]);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     ref.current?.focus();
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && closeRef.current();
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        closeRef.current();
+        return;
+      }
+      if (event.key === "Tab" && ref.current) {
+        const focusable = Array.from(
+          ref.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (focusable.length === 0) {
+          event.preventDefault();
+          return;
+        }
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
     document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
       previous?.focus?.();
     };
   }, []);
@@ -164,7 +229,7 @@ export function Dialog({ title, subtitle, danger, wide, children, onClose }: {
         <div className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap", gap: 14 }}>
           {danger && <span className="dialog-icon"><Icon name="warning" size={22} /></span>}
           <div className="stack" style={{ gap: 4 }}>
-            <h2 id={id} className="section-title" style={{ fontSize: 20 }}>{title}</h2>
+            <h2 id={id} className="section-title" style={{ fontSize: 18 }}>{title}</h2>
             {subtitle && <div className="muted" style={{ fontSize: 14 }}>{subtitle}</div>}
           </div>
         </div>
@@ -174,8 +239,49 @@ export function Dialog({ title, subtitle, danger, wide, children, onClose }: {
   );
 }
 
+export type StatusChipVariant =
+  | "active"
+  | "inactive"
+  | "serving"
+  | "best"
+  | "valid"
+  | "error"
+  | "pending"
+  | "warning";
+
+/** Shared status chip: always renders colour + icon + text (never colour alone, A0). */
+export function StatusChip({ variant, label }: { variant: StatusChipVariant; label?: string }) {
+  const map: Record<StatusChipVariant, { cls: string; icon: IconName; text: string }> = {
+    active: { cls: "badge-ok", icon: "check", text: "Đang dùng" },
+    inactive: { cls: "badge-muted", icon: "cross", text: "Ngừng sử dụng" },
+    serving: { cls: "badge-ok", icon: "check", text: "Đang phục vụ" },
+    best: { cls: "badge-best", icon: "check", text: "Tốt nhất" },
+    valid: { cls: "badge-ok", icon: "check", text: "Hợp lệ" },
+    error: { cls: "badge-bad", icon: "warning", text: "Lỗi" },
+    pending: { cls: "badge-info", icon: "clock", text: "Đang chờ" },
+    warning: { cls: "badge-warn", icon: "warning", text: "Cảnh báo" },
+  };
+  const cfg = map[variant];
+  return (
+    <span className={`badge ${cfg.cls}`}>
+      <Icon name={cfg.icon} size={12} strokeWidth={2.5} />
+      {label ?? cfg.text}
+    </span>
+  );
+}
+
 export function StatusBadge({ active }: { active: boolean }) {
-  return <span className={`badge ${active ? "badge-ok" : "badge-muted"}`}>{active ? "Đang hoạt động" : "Ngừng sử dụng"}</span>;
+  return <StatusChip variant={active ? "active" : "inactive"} label={active ? "Đang hoạt động" : "Ngừng sử dụng"} />;
+}
+
+/** BR-08: One shared source chip with exact Figma labels ("Dự đoán", "Lịch chạy", "ETA nguồn ngoài"). */
+export function SourceChip({ kind, label }: { kind: "prediction" | "schedule" | "external"; label?: string }) {
+  const map = {
+    prediction: { cls: "badge-info", text: "Dự đoán" },
+    schedule: { cls: "badge-muted", text: "Lịch chạy" },
+    external: { cls: "badge-external", text: "ETA nguồn ngoài" },
+  }[kind];
+  return <span className={`badge ${map.cls}`}>{label ?? map.text}</span>;
 }
 
 export function SearchField({ value, onChange, placeholder, label }: {
@@ -212,24 +318,39 @@ export function Checks({ items }: { items: { label: string; passed: boolean; det
 }
 
 /** Table on wide containers, cards below 900px (same switch as the Figma frames). */
-export function DataView<T>({ rows, columns, card, rowKey, rowClass, empty, compact }: {
+export function DataView<T>({ rows, columns, card, rowKey, rowClass, empty, compact, caption }: {
   rows: T[];
-  columns: { header: ReactNode; cell: (row: T) => ReactNode; width?: string; align?: "right" }[];
+  columns: {
+    header: ReactNode;
+    cell: (row: T) => ReactNode;
+    width?: string;
+    align?: "right";
+    ariaSort?: "ascending" | "descending" | "none";
+  }[];
   card: (row: T) => ReactNode;
   rowKey: (row: T) => string | number;
   rowClass?: (row: T) => string | undefined;
   empty?: ReactNode;
   /** Keep the table down to 560px wide containers (few, short columns). */
   compact?: boolean;
+  caption?: string;
 }) {
   if (rows.length === 0) return <>{empty ?? <EmptyState title="Chưa có dữ liệu" />}</>;
   return (
     <div className={`data-view${compact ? " compact" : ""}`}>
       <table className="table">
+        {caption && <caption className="sr-only">{caption}</caption>}
         <thead>
           <tr>
             {columns.map((column, i) => (
-              <th key={i} style={{ width: column.width, textAlign: column.align ?? "left" }}>{column.header}</th>
+              <th
+                key={i}
+                scope="col"
+                aria-sort={column.ariaSort}
+                style={{ width: column.width, textAlign: column.align ?? "left" }}
+              >
+                {column.header}
+              </th>
             ))}
           </tr>
         </thead>

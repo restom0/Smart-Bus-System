@@ -9,7 +9,10 @@ import org.springframework.boot.ApplicationRunner;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-/** Runs queued evaluation jobs in the background; jobs left RUNNING by a crash are requeued at startup. */
+/**
+ * Runs queued evaluation jobs in the background; jobs whose worker lease expired (or lacked a lease) are reclaimed
+ * safely across multiple backend instances without resetting jobs actively executing on peer replicas.
+ */
 @Component
 public class EvaluationWorker implements ApplicationRunner {
 

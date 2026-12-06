@@ -3,9 +3,9 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Icon } from "../../components/Icon";
 import { MapSplit } from "../../components/MapSplit";
 import { TransitMap } from "../../components/TransitMap";
-import { Alert, ErrorAlert, Estimate, PositionSourceBadge, RouteBadge, Spinner } from "../../components/ui";
+import { Alert, ErrorAlert, Estimate, PositionSourceBadge, RouteBadge, SourceChip, Spinner } from "../../components/ui";
 import { currentEstimate, useNow } from "../../lib/live";
-import { clock } from "../../lib/format";
+import { clock, relativeAge } from "../../lib/format";
 import { useStation, useStationArrivals, useStationMarkers } from "../../lib/queries";
 import styles from "./public.module.css";
 
@@ -40,7 +40,7 @@ export function StationDetailPage() {
           {arrivals.data && !arrivals.data.modelAvailable && (
             <Alert tone="warn" title="Dự đoán tạm thời không khả dụng">Danh sách tuyến và lịch chạy vẫn hiển thị.</Alert>
           )}
-          <ErrorAlert error={arrivals.error} />
+          <ErrorAlert error={arrivals.error} onRetry={() => void arrivals.refetch()} />
           {(arrivals.data?.groups ?? station.data.routes.map((route) => ({
             routeId: route.routeId, routeCode: route.code, routeName: route.name, direction: route.direction,
             directionLabel: route.directionLabel, headsign: route.headsign, nextScheduledDeparture: null,
@@ -59,8 +59,9 @@ export function StationDetailPage() {
                     <span className={styles.grow}>
                       <span className="mono" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>Xe {arrival.plate}</span>
                       <span className={styles.small}>
-                        {estimate.reason === "Dữ liệu xe chưa cập nhật" ? "Cập nhật gần nhất " : "Cập nhật "}
-                        {clock(arrival.observedAt)}
+                        <span className={`live-dot${estimate.reason === "Dữ liệu xe chưa cập nhật" ? " is-stale" : ""}`}
+                          style={{ marginRight: 6, verticalAlign: "middle" }} aria-hidden="true" />
+                        Cập nhật {relativeAge(arrival.observedAt, now)} · {clock(arrival.observedAt)}
                       </span>
                       <PositionSourceBadge source={arrival.source} />
                     </span>
@@ -69,9 +70,9 @@ export function StationDetailPage() {
                         {estimate.reason}
                       </span>
                     ) : (
-                      <span className="stack" style={{ gap: 6, alignItems: "flex-end" }}>
-                        <Estimate {...estimate} compact />
-                        <span className="badge badge-info">Dự đoán</span>
+                      <span className="stack" style={{ gap: 6, alignItems: "flex-end" }} aria-live="polite">
+                        <Estimate {...estimate} plusMinusMinutes={arrival.plusMinusMinutes} compact />
+                        <SourceChip kind="prediction" />
                       </span>
                     )}
                   </>
@@ -86,8 +87,8 @@ export function StationDetailPage() {
               })}
               {group.emptyMessage && <div className={styles.small}>{group.emptyMessage}</div>}
               {group.nextScheduledDeparture && (
-                <div className="row" style={{ gap: 8, fontSize: 13 }}>
-                  <span className="badge badge-muted">Lịch chạy</span>
+                <div className="row" style={{ gap: 8, fontSize: 12 }}>
+                  <SourceChip kind="schedule" />
                   Chuyến kế tiếp từ bến đầu <span className="mono" style={{ fontWeight: 600 }}>{group.nextScheduledDeparture}</span>
                 </div>
               )}

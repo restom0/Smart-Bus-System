@@ -69,6 +69,8 @@ def match_trips(data: pd.DataFrame, network: Network, cfg: dict, dropped: Counte
     backtrack = float(cfg["backtrack_m"])
     max_gap = float(cfg["max_gap_minutes"]) * 60
     min_points = int(cfg["min_points_per_trip"])
+    max_dwell_s = float(cfg.get("max_dwell_minutes", 15.0)) * 60.0
+    dwell_dist_m = float(cfg.get("dwell_distance_m", 50.0))
     frames = []
     for (vehicle, route_id), group in data.groupby(["vehicle", "route_id"], sort=True):
         shapes = network.route_directions(int(route_id))
@@ -86,17 +88,40 @@ def match_trips(data: pd.DataFrame, network: Network, cfg: dict, dropped: Counte
         distance = np.full(len(group), np.nan)
         trip = np.full(len(group), -1)
         current, last_along, last_ts, trip_no = -1, -np.inf, None, -1
+        dwell_anchor_along, dwell_anchor_ts = -np.inf, None
         for i in range(len(group)):
-            ok = offset[:, i] <= max_offset
-            if not ok.any():
-                continue
-            continuing = (current >= 0 and ok[current] and last_ts is not None and ts[i] - last_ts <= max_gap
-                          and along[current, i] >= last_along - backtrack)
+            continuing_along = np.nan
+            continuing = False
+            if current >= 0 and last_ts is not None and ts[i] - last_ts <= max_gap:
+                w_along, w_offset = shapes[current].shape.project_within(
+                    float(lat[i]), float(lng[i]), last_along - backtrack, last_along + 4_000.0
+                )
+                if w_offset <= max_offset and w_along >= last_along - backtrack:
+                    # P1-6: break stationary layover/terminal dwell (<50m progress over >=15 min)
+                    candidate_along = max(last_along, w_along)
+                    if dwell_anchor_ts is not None and (candidate_along - dwell_anchor_along) < dwell_dist_m:
+                        if ts[i] - dwell_anchor_ts >= max_dwell_s:
+                            dropped["stationary_dwell_split"] += 1
+                            continuing = False
+                        else:
+                            continuing = True
+                            continuing_along = w_along
+                    else:
+                        dwell_anchor_along = candidate_along
+                        dwell_anchor_ts = ts[i]
+                        continuing = True
+                        continuing_along = w_along
             if not continuing:
+                ok = offset[:, i] <= max_offset
+                if not ok.any():
+                    continue
                 current = int(np.argmin(np.where(ok, offset[:, i], np.inf)))
                 trip_no += 1
-                last_along = -np.inf
-            last_along = max(last_along, along[current, i])
+                last_along = along[current, i]
+                dwell_anchor_along = last_along
+                dwell_anchor_ts = ts[i]
+            else:
+                last_along = max(last_along, continuing_along)
             last_ts = ts[i]
             direction[i] = shapes[current].direction
             distance[i] = last_along

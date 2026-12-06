@@ -29,7 +29,8 @@ public final class PredictionDtos {
     }
 
     public record StopPrediction(int seq, long stationId, String stationName, PredictionRules.State state,
-            Integer minutes, String eta, String message, Instant etaAt) {
+            Integer minutes, Integer plusMinusMinutes, String eta, String scheduledEta, String externalEta,
+            String message, Instant etaAt) {
     }
 
     /** FR-05: per route and direction at most 3 vehicles, the soonest first and those without a prediction last. */
@@ -41,7 +42,8 @@ public final class PredictionDtos {
             String headsign, String nextScheduledDeparture, List<Arrival> arrivals, String emptyMessage) {
     }
 
-    public record Arrival(String plate, PredictionRules.State state, Integer minutes, String eta, Instant observedAt,
-            String reason, Instant etaAt, Instant validUntil, VehiclePosition.Source source) {
+    public record Arrival(String plate, PredictionRules.State state, Integer minutes, Integer plusMinusMinutes,
+            String eta, Instant observedAt, String reason, Instant etaAt, Instant validUntil,
+            VehiclePosition.Source source) {
     }
 }

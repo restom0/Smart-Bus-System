@@ -1,0 +1,60 @@
+{
+  "experiment": "E4_stream_stress",
+  "source_mode": "SKETCH_MONITOR",
+  "total_events": 21072,
+  "duplicate_filtered_count": 1511,
+  "input_rows_per_sec": 15295.88,
+  "processed_rows_per_sec": 14199.07,
+  "active_fleet_hll": 404.3,
+  "slow_fixes_dgim": 371.0,
+  "slow_fixes_exact": 1843,
+  "top_congested_routes": [
+    {
+      "route": "route:8",
+      "hh_count": 244,
+      "cms_estimate": 244
+    },
+    {
+      "route": "route:150",
+      "hh_count": 242,
+      "cms_estimate": 242
+    },
+    {
+      "route": "route:156",
+      "hh_count": 241,
+      "cms_estimate": 241
+    },
+    {
+      "route": "route:1",
+      "hh_count": 228,
+      "cms_estimate": 228
+    },
+    {
+      "route": "route:19",
+      "hh_count": 226,
+      "cms_estimate": 226
+    },
+    {
+      "route": "route:3",
+      "hh_count": 221,
+      "cms_estimate": 221
+    },
+    {
+      "route": "route:56",
+      "hh_count": 221,
+      "cms_estimate": 221
+    },
+    {
+      "route": "route:163",
+      "hh_count": 220,
+      "cms_estimate": 220
+    }
+  ],
+  "event_skew_p50_sec": 2.98,
+  "event_skew_p95_sec": 12.33,
+  "memory_bytes": {
+    "rotating_bloom": 137848,
+    "hyperloglog": 4096,
+    "count_min_sketch": 21760
+  }
+}

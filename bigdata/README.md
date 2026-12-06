@@ -170,10 +170,10 @@ docker compose --profile bigdata up -d --build
 Khởi động web app, HDFS, Kafka, Spark, JupyterLab, cảm biến mô phỏng và job streaming. Lần build đầu tải các image và Kafka connector.
 
 ```bash
-docker compose --profile bigdata run --rm spark-batch
+docker compose --profile bigdata-jobs run --rm spark-batch
 ```
 
-Chạy cả sáu bước batch trên toàn bộ dữ liệu Kaggle. Chạy lại một phần: `docker compose --profile bigdata run --rm spark-batch batch --steps trips,samples,profile,train`.
+Chạy cả bảy bước batch (gồm cả `warehouse`) trên toàn bộ dữ liệu Kaggle. Chạy lại một phần: `docker compose --profile bigdata-jobs run --rm spark-batch batch --steps trips,samples,profile,train`.
 
 Sau bước `train`: Admin nhập `bigdata/out/testset/test-hcm-v1.csv` và đặt làm hiện hành, Data Scientist nhập bốn gói trong `bigdata/out/packages/`, Admin kích hoạt gói Random Forest. Job streaming phục vụ mô hình đó trong vòng 15 giây; `docker compose restart sensor` để cảm biến dùng `out/sensor_profile.json` mới.
 

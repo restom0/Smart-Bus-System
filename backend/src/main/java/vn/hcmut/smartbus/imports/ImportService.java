@@ -17,6 +17,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import vn.hcmut.smartbus.common.ApiException;
 import vn.hcmut.smartbus.common.CsvTable;
@@ -134,7 +136,7 @@ public class ImportService {
             Double lng = parseDouble(table.value(row, "lng"));
             if (code.isEmpty()) {
                 problems.add(new ImportDtos.RecordError(line, "code", "Mã trạm rỗng"));
-            } else if (code.length() > 32) {
+            } else if (TextLimits.length(code) > 32) {
                 problems.add(new ImportDtos.RecordError(line, "code", "Mã trạm tối đa 32 ký tự"));
             } else if (name.isEmpty()) {
                 problems.add(new ImportDtos.RecordError(line, "name", "Tên trạm rỗng"));
@@ -156,13 +158,29 @@ public class ImportService {
                 added++;
             }
         }
-        var cache = cacheManager.getCache(PlatformConfig.STATION_MARKERS_CACHE);
-        if (cache != null) {
-            cache.clear();
-        }
+        evictStationMarkersAfterCommit();
         ImportJob.Status status = added == 0 && !problems.isEmpty() ? ImportJob.Status.FAILED : ImportJob.Status.SUCCEEDED;
         return ImportDtos.ImportRow.of(record(ImportJob.Kind.STATIONS_CSV, fileName, user, started, status, table.size(),
                 problems, null, null));
+    }
+
+    private void evictStationMarkersAfterCommit() {
+        Runnable clear = () -> {
+            var cache = cacheManager.getCache(PlatformConfig.STATION_MARKERS_CACHE);
+            if (cache != null) {
+                cache.clear();
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    clear.run();
+                }
+            });
+        } else {
+            clear.run();
+        }
     }
 
     private static Double parseDouble(String value) {

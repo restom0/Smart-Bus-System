@@ -4,9 +4,9 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Icon } from "../../components/Icon";
 import { MapSplit } from "../../components/MapSplit";
 import { TransitMap } from "../../components/TransitMap";
-import { Alert, ErrorAlert, Estimate, PositionSourceBadge, Spinner } from "../../components/ui";
+import { Alert, ErrorAlert, Estimate, PositionSourceBadge, SourceChip, Spinner } from "../../components/ui";
 import { currentEstimate, positionExpired, useNow } from "../../lib/live";
-import { clock } from "../../lib/format";
+import { clock, formatMapEtaPill, hhmmToMinutes, minutesNowInVietnam, relativeAge } from "../../lib/format";
 import { decodePolyline } from "../../lib/polyline";
 import { useRoute, useRouteVehicles, useVehiclePredictions } from "../../lib/queries";
 import type { StopPrediction } from "../../lib/types";
@@ -34,18 +34,39 @@ export function VehiclePredictionPage() {
     () => direction?.stops.map((stop) => ({ id: stop.stationId, name: stop.name, lat: stop.lat, lng: stop.lng })),
     [direction],
   );
+  const liveStale = live ? (live.stale || positionExpired(live.validUntil, now)) : false;
+  const firstStop = prediction.data?.state === "OK" && !liveStale ? prediction.data.stops[0] : undefined;
+  const firstEstimate = firstStop
+    ? currentEstimate(firstStop.state, firstStop.etaAt, prediction.data?.validUntil ?? null, now, firstStop.message)
+    : null;
+  const mapEtaLabel = firstEstimate ? formatMapEtaPill(firstEstimate.state, firstEstimate.minutes) : null;
+  const mapVehicles = useMemo(
+    () => (live ? [{ plate: live.plate, lat: live.lat, lng: live.lng, stale: liveStale, etaLabel: mapEtaLabel }] : []),
+    [live, liveStale, mapEtaLabel],
+  );
   const bySeq = new Map<number, StopPrediction>((prediction.data?.stops ?? []).map((stop) => [stop.seq, stop]));
   const firstAhead = prediction.data?.stops[0]?.seq ?? (live?.nextStopSeq ?? Number.MAX_SAFE_INTEGER);
   const [showPassed, setShowPassed] = useState(false);
 
   if (prediction.isPending) return <Spinner />;
-  if (!prediction.data) return <div style={{ padding: 24 }}><ErrorAlert error={prediction.error} /></div>;
+  if (!prediction.data) {
+    return <div style={{ padding: 24 }}><ErrorAlert error={prediction.error} onRetry={() => void prediction.refetch()} /></div>;
+  }
   const data = prediction.data;
   const expired = Boolean(data.observedAt) && positionExpired(data.validUntil, now);
   const problem = STATE_TEXT[expired ? "STALE_POSITION" : data.state];
   // Stops already passed are folded, keeping the last one for context (the list starts where the bus is).
   const passedCount = data.state === "OK" ? (direction?.stops.filter((stop) => stop.seq < firstAhead).length ?? 0) : 0;
   const hiddenPassed = showPassed ? 0 : Math.max(0, passedCount - 1);
+  const nowMinutes = minutesNowInVietnam(new Date(now));
+  const nextScheduled = direction?.departures.find((time) => hhmmToMinutes(time) >= nowMinutes) ?? null;
+  const upcomingSummary = data.state === "OK" && !expired
+    ? (data.stops ?? []).slice(0, 2).map((stop) => ({
+      stop,
+      estimate: currentEstimate(stop.state, stop.etaAt, data.validUntil, now, stop.message),
+    }))
+    : [];
+  const hasSpread = (data.stops ?? []).some((s) => s.plusMinusMinutes != null && s.plusMinusMinutes >= 1);
 
   return (
     <MapSplit
@@ -65,14 +86,37 @@ export function VehiclePredictionPage() {
             </div>
           </div>
           <PositionSourceBadge source={data.source} />
-          <ErrorAlert error={prediction.error} />
+          <ErrorAlert error={prediction.error} onRetry={() => void prediction.refetch()} />
           {data.observedAt && (
-            <div className="row" style={{ gap: 8, fontSize: 14 }}>
-              <Icon name="clock" color="var(--muted)" />
-              Vị trí xe cập nhật <span className="mono" style={{ fontWeight: 600 }}>{clock(data.observedAt)}</span>
+            <div className="row" style={{ gap: 8, fontSize: 14, color: expired ? "var(--warning)" : "var(--ink)" }}>
+              <span className={`live-dot${expired ? " is-stale" : ""}`} aria-hidden="true" />
+              <span>
+                Vị trí xe cập nhật <strong>{relativeAge(data.observedAt, now)}</strong> ·{" "}
+                <span className="mono">{clock(data.observedAt)}</span>
+              </span>
             </div>
           )}
           {problem && <Alert tone={problem.tone} title={problem.title}>{problem.body}</Alert>}
+
+          {upcomingSummary.length > 0 && (
+            <div className="card card-tight" role="status" aria-live="polite" style={{ background: "var(--surface-alt)" }}>
+              <span className="eyebrow">Sắp tới trên lộ trình của xe</span>
+              {upcomingSummary.map(({ stop, estimate }) => (
+                <div key={stop.seq} className="spread">
+                  <span style={{ fontWeight: 600, fontSize: 14 }}>{stop.stationName}</span>
+                  {estimate.reason ? <span className={styles.small}>{estimate.reason}</span>
+                    : <Estimate {...estimate} plusMinusMinutes={stop.plusMinusMinutes} compact />}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {nextScheduled && (
+            <div className="row" style={{ gap: 8, fontSize: 12, color: "var(--muted)" }}>
+              <span>Tham khảo từ nhà xe:</span>
+              <SourceChip kind="schedule" label={`Lịch chạy ${nextScheduled}`} />
+            </div>
+          )}
 
           {direction && (
             <ol className={styles.timeline} aria-label="Các trạm của chiều đang chạy">
@@ -90,6 +134,10 @@ export function VehiclePredictionPage() {
                 const isLast = index === direction.stops.length - 1;
                 const showBus = data.state === "OK" && stop.seq === firstAhead;
                 if (passed && index < hiddenPassed) return null;
+                const refParts = [
+                  original?.scheduledEta ? `Lịch chạy ${original.scheduledEta}` : null,
+                  original?.externalEta ? `ETA nguồn ngoài ${original.externalEta}` : null,
+                ].filter(Boolean);
                 return (
                   <li key={stop.seq}>
                     {showBus && (
@@ -114,12 +162,16 @@ export function VehiclePredictionPage() {
                             {stop.name}
                           </span>
                           {passed ? <span className={styles.small}>Đã qua</span>
-                            : estimate && estimate.state !== "UNAVAILABLE" && <span className="badge badge-info">{data.sourceLabel}</span>}
+                            : estimate && estimate.state !== "UNAVAILABLE" && <SourceChip kind="prediction" label={data.sourceLabel} />}
                         </div>
                         {!passed && estimate && (
                           <div style={{ alignSelf: "flex-start" }}>
-                            {estimate.reason ? <span className={styles.small}>{estimate.reason}</span> : <Estimate {...estimate} />}
+                            {estimate.reason ? <span className={styles.small}>{estimate.reason}</span>
+                              : <Estimate {...estimate} plusMinusMinutes={original?.plusMinusMinutes} />}
                           </div>
+                        )}
+                        {!passed && refParts.length > 0 && (
+                          <span className={styles.small}>Tham khảo từ nhà xe: {refParts.join(" · ")}</span>
                         )}
                       </div>
                     </div>
@@ -128,12 +180,15 @@ export function VehiclePredictionPage() {
               })}
             </ol>
           )}
+          {hasSpread && (
+            <p className={styles.small}>± là sai số ước tính của mô hình cho từng dự đoán.</p>
+          )}
         </>
       }
       map={
         <TransitMap label={`Vị trí xe ${data.plate}`} path={path}
           routeStops={routeStops}
-          vehicles={live ? [{ ...live, stale: live.stale || positionExpired(live.validUntil, now) }] : []}
+          vehicles={mapVehicles}
           onSelectStation={(stationId) => navigate(`/stations/${stationId}`)} />
       }
     />

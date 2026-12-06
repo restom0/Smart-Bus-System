@@ -14,4 +14,8 @@ public interface RouteScheduleRepository extends JpaRepository<RouteSchedule, Lo
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from RouteSchedule rs where rs.routeId = :routeId")
     void deleteByRouteId(@Param("routeId") Long routeId);
+
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("delete from RouteSchedule rs where rs.routeId = :routeId and rs.direction = :direction")
+    void deleteByRouteIdAndDirection(@Param("routeId") Long routeId, @Param("direction") int direction);
 }

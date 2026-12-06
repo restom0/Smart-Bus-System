@@ -1,5 +1,7 @@
 package vn.hcmut.smartbus.transit;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -23,9 +25,12 @@ import vn.hcmut.smartbus.common.geo.Shape;
 @Service
 public class RouteGeometryService {
 
+    private static final Duration CACHE_TTL = Duration.ofMinutes(5);
+    private static final int MAX_CACHE_ENTRIES = 2_048;
+
     private final RouteStopRepository routeStops;
     private final StationRepository stations;
-    private final Map<String, Optional<DirectionGeometry>> cache = new ConcurrentHashMap<>();
+    private final Map<String, CachedGeometry> cache = new ConcurrentHashMap<>();
 
     public RouteGeometryService(RouteStopRepository routeStops, StationRepository stations) {
         this.routeStops = routeStops;
@@ -34,7 +39,29 @@ public class RouteGeometryService {
 
     @Transactional(readOnly = true)
     public Optional<DirectionGeometry> get(long routeId, int direction) {
-        return cache.computeIfAbsent(routeId + ":" + direction, key -> load(routeId, direction));
+        if (direction != Direction.OUTBOUND && direction != Direction.INBOUND) {
+            return Optional.empty();
+        }
+        String key = routeId + ":" + direction;
+        Instant now = Instant.now();
+        CachedGeometry cached = cache.get(key);
+        if (cached != null && now.isBefore(cached.expiresAt())) {
+            return Optional.of(cached.geometry());
+        }
+        Optional<DirectionGeometry> loaded = load(routeId, direction);
+        loaded.ifPresent(geometry -> {
+            if (cache.size() >= MAX_CACHE_ENTRIES) {
+                cache.entrySet().removeIf(entry -> !now.isBefore(entry.getValue().expiresAt()));
+                if (cache.size() >= MAX_CACHE_ENTRIES) {
+                    cache.clear();
+                }
+            }
+            cache.put(key, new CachedGeometry(geometry, now.plus(CACHE_TTL)));
+        });
+        return loaded;
+    }
+
+    private record CachedGeometry(DirectionGeometry geometry, Instant expiresAt) {
     }
 
     public void invalidate(long routeId) {

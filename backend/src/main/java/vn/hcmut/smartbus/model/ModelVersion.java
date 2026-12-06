@@ -177,6 +177,10 @@ public class ModelVersion {
         return packageSize;
     }
 
+    public String getMetadataJson() {
+        return metadataJson;
+    }
+
     public String getUploadedBy() {
         return uploadedBy;
     }

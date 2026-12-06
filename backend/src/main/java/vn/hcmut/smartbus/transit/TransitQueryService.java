@@ -11,6 +11,7 @@ import java.util.stream.Collectors;
 
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -122,8 +123,13 @@ public class TransitQueryService {
     }
 
     public Route activeRoute(long routeId) {
-        return routes.findById(routeId).filter(Route::isActive)
+        Route route = routes.findById(routeId)
                 .orElseThrow(() -> ApiException.notFound("Không tìm thấy tuyến"));
+        if (!route.isActive()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "ROUTE_INACTIVE",
+                    "Tuyến " + route.getCode() + " — " + route.getName() + " đã ngừng sử dụng", List.of());
+        }
+        return route;
     }
 
     private DirectionDetail toDirection(DirectionGeometry shape, List<String> departures) {

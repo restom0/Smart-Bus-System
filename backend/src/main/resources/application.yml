@@ -53,14 +53,16 @@ management:
 
 springdoc:
   swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
     path: /swagger-ui.html
   api-docs:
+    enabled: ${SPRINGDOC_ENABLED:true}
     path: /v3/api-docs
 
 smartbus:
   jwt:
-    # Local development only. Set APP_JWT_SECRET (>= 32 bytes) in every deployed environment.
-    secret: ${APP_JWT_SECRET:local-dev-only-secret-change-me-0123456789}
+    # Required in every deployed environment (>= 32 bytes). Local/test profiles set their own throw-away secret.
+    secret: ${APP_JWT_SECRET:}
     ttl: ${APP_JWT_TTL:PT8H}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:8081}
@@ -80,6 +82,8 @@ smartbus:
     model-refresh: PT15S
   evaluation:
     poll-interval: PT5S
+  model:
+    allow-non-rf-activation: ${APP_ALLOW_NON_RF_ACTIVATION:false}
   bootstrap:
     admin-username: ${APP_ADMIN_USERNAME:}
     admin-password: ${APP_ADMIN_PASSWORD:}

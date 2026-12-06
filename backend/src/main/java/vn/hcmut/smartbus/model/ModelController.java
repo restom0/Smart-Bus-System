@@ -17,6 +17,7 @@ import org.springframework.web.multipart.MultipartFile;
 import vn.hcmut.smartbus.evaluation.EvaluationDtos.JobRow;
 import vn.hcmut.smartbus.model.ModelDtos.ActivationRow;
 import vn.hcmut.smartbus.model.ModelDtos.ImportResult;
+import vn.hcmut.smartbus.model.ModelDtos.ModelDetail;
 import vn.hcmut.smartbus.model.ModelDtos.ModelSummary;
 
 /**
@@ -35,6 +36,11 @@ public class ModelController {
     @GetMapping("/api/v1/models")
     public List<ModelSummary> list() {
         return models.list();
+    }
+
+    @GetMapping("/api/v1/models/{modelId}")
+    public ModelDetail detail(@PathVariable long modelId) {
+        return models.detail(modelId);
     }
 
     @GetMapping("/api/v1/models/{modelId}/evaluations")
@@ -59,13 +65,13 @@ public class ModelController {
     /** {@code expectedActivationId}: latest activation the Admin saw (0: none); 409 if the history changed since. */
     @PostMapping("/api/v1/admin/models/{modelId}/activate")
     public ModelSummary activate(@PathVariable long modelId, @RequestParam(required = false) Long expectedActivationId,
-            @AuthenticationPrincipal Jwt jwt) {
-        return models.activate(modelId, jwt.getSubject(), expectedActivationId);
+            @RequestParam(required = false) String reason, @AuthenticationPrincipal Jwt jwt) {
+        return models.activate(modelId, jwt.getSubject(), expectedActivationId, reason);
     }
 
     @PostMapping("/api/v1/admin/models/rollback")
     public ModelSummary rollback(@RequestParam(required = false) Long expectedActivationId,
-            @AuthenticationPrincipal Jwt jwt) {
-        return models.rollback(jwt.getSubject(), expectedActivationId);
+            @RequestParam(required = false) String reason, @AuthenticationPrincipal Jwt jwt) {
+        return models.rollback(jwt.getSubject(), expectedActivationId, reason);
     }
 }

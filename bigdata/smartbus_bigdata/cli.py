@@ -100,6 +100,21 @@ def main(argv: list[str] | None = None) -> None:
     demo_cmd.add_argument("--scale", type=float, default=1.0)
     demo_cmd.add_argument("--routes", help="comma separated route ids")
 
+    sub.add_parser("metrics-summary", help="summarize streaming throughput, latency and data quality from out/metrics")
+
+    mr_cmd = sub.add_parser("mapreduce", help="run local MapReduce hourly route stats benchmark (Ch.2, E2)")
+    mr_cmd.add_argument("--events", type=int, default=10_000)
+
+    sk_cmd = sub.add_parser("sketches-eval", help="benchmark all 8 Ch.5 streaming sketches vs exact baselines (E3)")
+    sk_cmd.add_argument("--events", type=int, default=20_000)
+
+    an_cmd = sub.add_parser("analytics", help="run Ch.3 LSH, Ch.4 SVD, Ch.6/9 PageRank/PPR, Ch.7 FP-Growth, Ch.8 BFR")
+    an_cmd.add_argument("--out", type=Path, help="optional JSON output path")
+
+    exp_cmd = sub.add_parser("run-experiments", help="execute E1-E6 benchmark suite and save JSON under bigdata/results/")
+    exp_cmd.add_argument("--out-dir", type=Path, help="default: bigdata/results")
+    exp_cmd.add_argument("--events", type=int, default=20_000)
+
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     settings = Settings.load(args.config)
@@ -121,6 +136,38 @@ def main(argv: list[str] | None = None) -> None:
         print(f"profile -> {profile_from_files(settings, args.files, out)}")
     elif args.command == "demo-local":
         demo(settings, args)
+    elif args.command == "metrics-summary":
+        import json
+        from smartbus_bigdata.stream.metrics import summarize_metrics
+
+        print(json.dumps(summarize_metrics(settings.path(settings["stream"]["metrics_dir"])), indent=2))
+    elif args.command == "mapreduce":
+        import json
+        from smartbus_bigdata.experiments.runner import _synthetic_gps_events, run_e2_mapreduce
+
+        print(json.dumps(run_e2_mapreduce(_synthetic_gps_events(n=args.events)), indent=2))
+    elif args.command == "sketches-eval":
+        import json
+        from smartbus_bigdata.experiments.runner import _synthetic_gps_events, run_e3_sketches
+
+        print(json.dumps(run_e3_sketches(_synthetic_gps_events(n=args.events)), indent=2))
+    elif args.command == "analytics":
+        import json
+        from smartbus_bigdata.experiments.runner import run_e6_analytics
+
+        res = run_e6_analytics(seed_dir=settings.seed_dir)
+        text = json.dumps(res, indent=2, ensure_ascii=False)
+        if args.out:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(text, encoding="utf-8")
+        print(text)
+    elif args.command == "run-experiments":
+        import json
+        from smartbus_bigdata.experiments.runner import run_all_experiments
+
+        out_dir = args.out_dir or (settings.root / "results")
+        res = run_all_experiments(out_dir=out_dir, seed_dir=settings.seed_dir, n_events=args.events)
+        print(json.dumps({"out_dir": res["out_dir"], "files": res["files"]}, indent=2))
 
 
 if __name__ == "__main__":

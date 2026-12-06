@@ -45,3 +45,6 @@ node_modules/
 Thumbs.db
 .venv/
 venv/
+.codegraph/
+docs/review-evidence-*/
+out/review-evidence-*/
