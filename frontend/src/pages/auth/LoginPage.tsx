@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 
 import { Icon } from "../../components/Icon";
-import { Alert, ErrorAlert } from "../../components/ui";
+import { Alert, ErrorAlert, usePageTitle } from "../../components/ui";
 import { ApiError } from "../../lib/api";
 import { homeFor, useAuth } from "../../lib/auth";
 import type { CurrentUser } from "../../lib/types";
@@ -17,13 +17,28 @@ function safeNext(next: string | null, user: CurrentUser): string {
 
 /** FR-13: Admin and Data Scientist sign in; bus users never need an account. */
 export function LoginPage() {
+  usePageTitle("Đăng nhập");
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
+  const usernameRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!error) return;
+    if (error instanceof ApiError && error.status === 422) {
+      if (error.fieldError("username")) usernameRef.current?.focus();
+      else if (error.fieldError("password")) passwordRef.current?.focus();
+      return;
+    }
+    errorBannerRef.current?.focus();
+  }, [error]);
 
   if (user) return <Navigate to={safeNext(params.get("next"), user)} replace />;
 
@@ -65,27 +80,45 @@ export function LoginPage() {
 
       <section className={styles.formPanel}>
         <form className={styles.form} onSubmit={submit} noValidate>
-          <h2 className="page-title" style={{ fontSize: 26 }}>Đăng nhập</h2>
-          {error instanceof ApiError && error.status === 401 ? (
-            <Alert tone="bad" title="Sai tên đăng nhập hoặc mật khẩu" />
-          ) : error instanceof ApiError && error.status === 422 ? null : <ErrorAlert error={error} />}
+          <h2 className="page-title" style={{ fontSize: 28 }}>Đăng nhập</h2>
+          <div ref={errorBannerRef} tabIndex={-1} style={{ outline: "none" }}>
+            {error instanceof ApiError && error.status === 401 ? (
+              <Alert tone="bad" title="Sai tên đăng nhập hoặc mật khẩu" />
+            ) : error instanceof ApiError && error.status === 422 ? null : <ErrorAlert error={error} />}
+          </div>
           <label className="field">
             Tên đăng nhập
-            <input className="input" name="username" autoComplete="username" placeholder="ten.dang.nhap"
-              value={username} onChange={(e) => setUsername(e.target.value)} aria-invalid={Boolean(fieldError("username"))} />
-            {fieldError("username") && <span className="field-error">{fieldError("username")}</span>}
+            <input ref={usernameRef} className="input" name="username" autoComplete="username" placeholder="ten.dang.nhap"
+              value={username} onChange={(e) => setUsername(e.target.value)}
+              aria-invalid={Boolean(fieldError("username"))}
+              aria-describedby={fieldError("username") ? "login-username-error" : undefined} />
+            {fieldError("username") && <span id="login-username-error" className="field-error">{fieldError("username")}</span>}
           </label>
           <label className="field">
             Mật khẩu
-            <input className="input" name="password" type="password" autoComplete="current-password"
-              value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={Boolean(fieldError("password"))} />
-            {fieldError("password") && <span className="field-error">{fieldError("password")}</span>}
+            <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+              <input ref={passwordRef} className="input" name="password" type={showPassword ? "text" : "password"}
+                autoComplete="current-password" style={{ paddingRight: 52 }}
+                value={password} onChange={(e) => setPassword(e.target.value)}
+                aria-invalid={Boolean(fieldError("password"))}
+                aria-describedby={fieldError("password") ? "login-password-error" : undefined} />
+              <button type="button" onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={showPassword}
+                style={{
+                  position: "absolute", right: 2, minWidth: 44, minHeight: 40, border: "none",
+                  background: "transparent", cursor: "pointer", color: "var(--muted)",
+                  display: "inline-flex", alignItems: "center", justifyContent: "center",
+                }}>
+                <Icon name={showPassword ? "eyeOff" : "eye"} size={20} />
+              </button>
+            </div>
+            {fieldError("password") && <span id="login-password-error" className="field-error">{fieldError("password")}</span>}
           </label>
           <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
             {busy ? "Đang đăng nhập…" : "Đăng nhập"}
           </button>
           <div className={styles.divider}>hoặc</div>
-          <Link to="/" className="btn btn-secondary btn-block" style={{ color: "var(--ink)" }}>
+          <Link to="/" className="btn btn-secondary btn-block">
             Tra cứu xe buýt không cần đăng nhập
           </Link>
         </form>

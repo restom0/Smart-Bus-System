@@ -19,8 +19,17 @@ export const TEST_SET_COLUMNS = ["trip_id", ...FEATURES, LABEL];
 export const ALGORITHM_NAMES: Record<string, string> = {
   RandomForestRegressor: "Random Forest Regression",
   LinearRegression: "Linear Regression",
+  Ridge: "Ridge Regression (L2)",
+  ElasticNet: "ElasticNet (L1/L2)",
   DecisionTreeRegressor: "Decision Tree Regressor",
-  SVR: "SVR",
+  SVR: "SVR (RBF Kernel)",
+  NystroemLinearSVR: "Nyström + LinearSVR",
+  GradientBoostingRegressor: "Gradient Boosting Regressor",
+  HistGradientBoostingRegressor: "HistGradientBoosting",
+  LGBMRegressor: "LightGBM Regressor",
+  KNeighborsRegressor: "k-NN Regressor",
+  MLPRegressor: "MLP Neural Network",
+  SeasonalMedianBaseline: "Seasonal Empirical Bayes",
 };
 
 export function algorithmName(algorithm: string): string {

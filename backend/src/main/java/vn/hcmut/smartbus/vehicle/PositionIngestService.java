@@ -40,8 +40,17 @@ public class PositionIngestService {
         int offRoute = 0;
         int outdated = 0;
         for (Waypoint waypoint : waypoints) {
+            if (waypoint == null || waypoint.vehicle() == null || waypoint.vehicle().isBlank()) {
+                unknownVehicle++;
+                continue;
+            }
+            if (!Double.isFinite(waypoint.x()) || !Double.isFinite(waypoint.y())
+                    || waypoint.y() < -90 || waypoint.y() > 90 || waypoint.x() < -180 || waypoint.x() > 180) {
+                offRoute++;
+                continue;
+            }
             Optional<Vehicle> vehicle = vehicle(waypoint.vehicle());
-            if (vehicle.isEmpty() || vehicle.get().getRouteId() == null) {
+            if (vehicle.isEmpty() || !vehicle.get().isActive() || vehicle.get().getRouteId() == null) {
                 unknownVehicle++;
                 continue;
             }
@@ -57,10 +66,15 @@ public class PositionIngestService {
                 offRoute++;
                 continue;
             }
-            double speedKmh = waypoint.speed() != null ? waypoint.speed() : derivedSpeed(previous, waypoint, observedAt);
+            double rawSpeed = waypoint.speed() != null && Double.isFinite(waypoint.speed())
+                    && waypoint.speed() >= 0 && waypoint.speed() <= 120
+                    ? waypoint.speed()
+                    : derivedSpeed(previous, waypoint, observedAt);
+            double speedKmh = Math.clamp(rawSpeed, 0.0, 120.0);
+            VehiclePosition.Source source = waypoint.source() != null ? waypoint.source() : VehiclePosition.Source.LIVE;
             store.save(new VehiclePosition(vehicle.get().getPlate(), routeId, match.get().direction(), waypoint.y(),
                     waypoint.x(), speedKmh, waypoint.heading(), observedAt, match.get().distanceAlongM(),
-                    VehiclePosition.Source.LIVE));
+                    source));
             accepted++;
         }
         return new IngestResult(accepted, unknownVehicle, offRoute, outdated);
@@ -68,17 +82,17 @@ public class PositionIngestService {
 
     private Optional<Vehicle> vehicle(String plate) {
         String key = Vehicle.normalizePlate(plate);
-        Vehicle found = roster.get(key);
-        if (found == null && Instant.now().isAfter(rosterLoadedAt.plus(ROSTER_REFRESH))) {
+        Instant now = Instant.now();
+        if (now.isAfter(rosterLoadedAt.plus(ROSTER_REFRESH))) {
             Map<String, Vehicle> loaded = new ConcurrentHashMap<>();
             vehicles.findAll().forEach(v -> loaded.put(Vehicle.normalizePlate(v.getPlate()), v));
             roster = loaded;
-            rosterLoadedAt = Instant.now();
-            found = loaded.get(key);
+            rosterLoadedAt = now;
         }
-        return Optional.ofNullable(found);
+        return Optional.ofNullable(roster.get(key));
     }
 
+    /** P2-4: 30-second EWMA smoothed speed fallback aligned with offline labels.py and streaming matcher.py. */
     private static double derivedSpeed(VehiclePosition previous, Waypoint waypoint, Instant observedAt) {
         if (previous == null) {
             return 0;
@@ -88,11 +102,21 @@ public class PositionIngestService {
             return previous.speedKmh();
         }
         double metres = GeoMath.haversineM(previous.lat(), previous.lng(), waypoint.y(), waypoint.x());
-        return metres / seconds * 3.6;
+        double instantKmh = Math.clamp(metres / seconds * 3.6, 0.0, 120.0);
+        if (previous.speedKmh() <= 0.0) {
+            return instantKmh;
+        }
+        double alpha = Math.min(1.0, seconds / 30.0);
+        return alpha * instantKmh + (1.0 - alpha) * previous.speedKmh();
     }
 
     /** x = longitude, y = latitude, datetime = epoch seconds, speed in km/h (UFMS BusWayPoint naming). */
-    public record Waypoint(String vehicle, long datetime, double x, double y, Double speed, Double heading) {
+    public record Waypoint(String vehicle, long datetime, double x, double y, Double speed, Double heading,
+            VehiclePosition.Source source) {
+
+        public Waypoint(String vehicle, long datetime, double x, double y, Double speed, Double heading) {
+            this(vehicle, datetime, x, y, speed, heading, null);
+        }
     }
 
     public record IngestResult(int accepted, int unknownVehicle, int offRoute, int outdated) {

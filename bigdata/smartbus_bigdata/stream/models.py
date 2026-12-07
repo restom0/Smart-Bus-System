@@ -18,7 +18,7 @@ ACTIVE_MODEL = """
     select m.id, v.id, v.code from model_activation m join model_version v on v.id = m.new_model_id
     order by m.id desc limit 1"""
 MODEL_BY_ID = """
-    select v.code, v.features_csv, v.output_unit, a.onnx from model_version v
+    select v.code, v.features_csv, v.output_unit, a.onnx, v.metadata_json from model_version v
     join model_artifact a on a.model_version_id = v.id where v.id = %s"""
 
 
@@ -31,13 +31,20 @@ class ModelChoice:
     package_digest: str | None = None
 
 
+VALID_OUTPUT_UNITS = {"minutes", "minute", "min", "phút"}
+
+
 def read_package(path: Path) -> ModelSpec:
     with zipfile.ZipFile(path) as package:
         metadata = json.loads(package.read("metadata.json"))
-        if metadata.get("output_unit") != "minutes":
+        unit = str(metadata.get("output_unit") or "").strip().lower()
+        if unit not in VALID_OUTPUT_UNITS:
             raise ValueError(f"{path.name}: output_unit must be minutes")
         onnx = package.read(metadata.get("model_file") or "model.onnx")
-    return ModelSpec(str(metadata["version"]), tuple(metadata["features"]), onnx)
+        validation = metadata.get("validation") or {}
+        conformal = float(validation.get("conformal_q80_offset") or 0.0)
+    return ModelSpec(str(metadata["version"]).strip(), tuple(str(f).strip() for f in metadata["features"]), onnx,
+                     conformal_q80_offset=conformal)
 
 
 class PackageModels:
@@ -53,7 +60,10 @@ class PackageModels:
 
     @staticmethod
     def digest(spec: ModelSpec) -> str:
-        return hashlib.sha256(json.dumps([spec.code, spec.features]).encode() + spec.onnx).hexdigest()
+        metadata = [spec.code, spec.features]
+        if spec.conformal_q80_offset:
+            metadata.append(spec.conformal_q80_offset)
+        return hashlib.sha256(json.dumps(metadata).encode() + spec.onnx).hexdigest()
 
     def active(self) -> ModelChoice:
         if not self.path.exists():
@@ -90,10 +100,13 @@ class PostgresModels:
         row = self._query(MODEL_BY_ID, (choice.model_id,))
         if row is None:
             raise LookupError(f"model {choice.code} has no artifact")
-        code, features, unit, artifact = row
-        if code != choice.code or unit != "minutes":
+        code, features, unit, artifact, metadata = row
+        if code != choice.code or str(unit).strip().lower() not in VALID_OUTPUT_UNITS:
             raise ValueError(f"model {choice.code}: invalid code or output unit")
-        return ModelSpec(code, tuple(features.split(",")), bytes(artifact), choice.activation_id)
+        validation = (json.loads(metadata or "{}").get("validation") or {})
+        conformal = float(validation.get("conformal_q80_offset") or 0.0)
+        return ModelSpec(code, tuple(f.strip() for f in features.split(",")), bytes(artifact),
+                         choice.activation_id, conformal)
 
 
 class ActiveModel:

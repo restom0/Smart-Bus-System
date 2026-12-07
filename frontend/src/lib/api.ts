@@ -3,6 +3,7 @@ import type { FieldIssue } from "./types";
 /** Base URL of the backend. Empty means same origin: Vite proxy in dev, nginx in Docker, rewrites on Vercel. */
 const BASE = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const SESSION_KEY = "smartbus.session";
+let memorySession: string | null = null;
 
 export class ApiError extends Error {
   readonly status: number;
@@ -24,18 +25,23 @@ export class ApiError extends Error {
 }
 
 export function storedToken(): string | null {
-  try {
-    const raw = sessionStorage.getItem(SESSION_KEY);
-    return raw ? (JSON.parse(raw) as { accessToken: string }).accessToken : null;
-  } catch {
-    return null;
+  const session = sessionStore.read<{ accessToken?: string; expiresAt?: string }>();
+  if (!session?.accessToken) return null;
+  if (session.expiresAt) {
+    const exp = Date.parse(session.expiresAt);
+    if (Number.isFinite(exp) && exp <= Date.now()) {
+      sessionStore.clear();
+      return null;
+    }
   }
+  return session.accessToken;
 }
 
 type Options = {
   method?: string;
   body?: unknown;
   form?: FormData;
+  signal?: AbortSignal;
   /** Return the body of these non-2xx statuses instead of throwing (e.g. 422 upload reports). */
   acceptStatuses?: number[];
 };
@@ -51,8 +57,17 @@ export async function api<T>(path: string, options: Options = {}): Promise<T> {
     headers["Content-Type"] = "application/json";
     body = JSON.stringify(options.body);
   }
-  const response = await fetch(`${BASE}${path}`, { method: options.method ?? (body ? "POST" : "GET"), headers, body });
+  const response = await fetch(`${BASE}${path}`, {
+    method: options.method ?? (body ? "POST" : "GET"),
+    headers,
+    body,
+    signal: options.signal,
+  });
   const text = await response.text();
+  const contentType = response.headers.get("content-type") ?? "";
+  if (response.ok && text && contentType.includes("text/html")) {
+    throw new ApiError(502, "INVALID_UPSTREAM_RESPONSE", "Máy chủ trả về HTML thay vì dữ liệu JSON", [], text);
+  }
   const data: unknown = text ? safeJson(text) : null;
   if (response.ok || options.acceptStatuses?.includes(response.status)) {
     return data as T;
@@ -77,22 +92,32 @@ export const sessionStore = {
   key: SESSION_KEY,
   read<T>(): T | null {
     try {
-      const raw = sessionStorage.getItem(SESSION_KEY);
+      const raw = sessionStorage.getItem(SESSION_KEY) ?? memorySession;
       return raw ? (JSON.parse(raw) as T) : null;
     } catch {
-      return null;
+      if (!memorySession) return null;
+      try {
+        return JSON.parse(memorySession) as T;
+      } catch {
+        return null;
+      }
     }
   },
   write(value: unknown) {
+    const serialized = JSON.stringify(value);
     try {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(value));
+      sessionStorage.setItem(SESSION_KEY, serialized);
+      memorySession = null;
     } catch {
-      // private mode: the session lives only in memory for this tab
+      // private mode: memorySession keeps the session alive for this tab when sessionStorage is blocked
+      memorySession = serialized;
     }
   },
   clear() {
+    memorySession = null;
     try {
       sessionStorage.removeItem(SESSION_KEY);
+      sessionStorage.removeItem("smartbus.rejected-uploads");
     } catch {
       // ignore
     }

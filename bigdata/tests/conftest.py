@@ -56,7 +56,7 @@ def packages(tmp_path_factory, network):
     values["models"] = {"random_forest": {"n_estimators": 10, "max_depth": 10, "min_samples_leaf": 20,
                                           "max_samples": 0.5},
                         "linear_regression": {}}
-    frame = synth.simulate(network, ["01"], 2, date(2026, 9, 14), 30, "Asia/Ho_Chi_Minh", 42, max_departures=10)
+    frame = synth.simulate(network, ["01"], 4, date(2026, 9, 14), 30, "Asia/Ho_Chi_Minh", 42, max_departures=12)
     synth.write(frame, root / "raw")
     report = run(Config(root=root, values=values), version_tag="test", log=lambda *_: None)
     return {key: Path(model["file"]) for key, model in report["models"].items()}

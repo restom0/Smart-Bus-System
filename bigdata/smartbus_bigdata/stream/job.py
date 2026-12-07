@@ -33,22 +33,25 @@ import pandas as pd
 
 from smartbus_bigdata.config import Settings
 from smartbus_bigdata.context import network, route_candidates
-from smartbus_bigdata.schema import (MATCHED_DDL, PREDICTIONS_DDL, STATE_DDL, STREAM_GPS, STREAM_PREDICTIONS,
-                                     STREAM_ROUTE_STATS, WAYPOINT, local_date, matched_schema, message_schema,
-                                     waypoint_columns)
-from smartbus_bigdata.stream.matcher import FUTURE_TOLERANCE_S, MATCHED, OUTDATED, STATUSES, TRIP_GAP_S, Position, ingest
+from smartbus_bigdata.schema import (MATCHED_DDL, PREDICTIONS_DDL, SCHEMA_VERSION, STATE_DDL, STREAM_DLQ,
+                                     STREAM_GPS, STREAM_PREDICTIONS, STREAM_ROUTE_STATS, WAYPOINT, local_date,
+                                     matched_schema, message_schema, waypoint_columns)
 from smartbus_bigdata.spark import _filesystem
+from smartbus_bigdata.sketches import RotatingBloomFilter
+from smartbus_bigdata.stream.matcher import (DEFAULT_BBOX, FUTURE_TOLERANCE_S, MATCHED, OUTDATED, STATUSES, Position,
+                                             ingest)
 from smartbus_bigdata.stream.models import ActiveModel, ModelChoice, model_source
 from smartbus_bigdata.stream.predict import loaded, predict_positions
 from smartbus_bigdata.stream.sinks import RedisPositionWriter, display_plate
 from smartbus_ml.features import UTC_OFFSET_S
+from smartbus_ml.gps import MIN_EPOCH
 from smartbus_ml.transit import normalize_plate
 
 log = logging.getLogger(__name__)
 
 
 def vehicle_state_fn(seed_dir: str, mapping_path: str, timeout_ms: int, future_s: float = FUTURE_TOLERANCE_S,
-                     trip_gap_s: float = TRIP_GAP_S):
+                     bbox: tuple[float, float, float, float] = DEFAULT_BBOX):
     """applyInPandasWithState function: all new fixes of one vehicle, its last accepted position as state."""
 
     def update(key, frames, state):
@@ -62,11 +65,13 @@ def vehicle_state_fn(seed_dir: str, mapping_path: str, timeout_ms: int, future_s
             previous = Position(*position, tuple((int(ts), float(along)) for ts, along in recent))
         fixes = pd.concat(list(frames), ignore_index=True)
         candidates = route_candidates(seed_dir, mapping_path).get(normalize_plate(vehicle), [])
+        dedup_bloom = RotatingBloomFilter(slice_capacity=max(100, len(fixes) * 2), fp_rate=0.005)
         rows, current = ingest(network(seed_dir), candidates, fixes, previous, display_plate(vehicle),
-                               future_s, trip_gap_s)
+                               future_s, bbox, dedup_bloom=dedup_bloom)
         if current is not None:
             state.update(astuple(current))
-        state.setTimeoutDuration(timeout_ms)
+        if state.exists:
+            state.setTimeoutDuration(timeout_ms)
         yield rows
 
     return update
@@ -169,7 +174,8 @@ class MicroBatch:
             if summary[MATCHED]:
                 choose = self.models.current if self.models else lambda: ModelChoice("no_active_model")
                 choice = pinned_model(batch.sparkSession, self.model_log, batch_id, choose)
-            to_kafka(batch.withColumn("event_id", F.concat_ws(":", "vehicle", "ts")), topics["matched"], bootstrap)
+            to_kafka(batch.withColumn("event_id", F.concat_ws(":", "vehicle", "ts"))
+                     .withColumn("schema_version", F.lit(SCHEMA_VERSION)), topics["matched"], bootstrap)
             if choice is None:
                 return
             latest = (accepted.withColumn("_rank", F.row_number().over(
@@ -184,11 +190,12 @@ class MicroBatch:
                                                 stream["max_stops_ahead"], float(stream["max_minutes"]))
                 predictions = accepted.mapInPandas(predictor, PREDICTIONS_DDL).persist()
                 stops = F.struct("seq", "station_id", "station_name", "stops_remaining", "distance_remaining_m",
-                                 F.when(F.col("available"), F.col("minutes")).alias("minutes"), "eta_ms", "available")
+                                 F.when(F.col("available"), F.col("minutes")).alias("minutes"), "plus_minus_minutes", "eta_ms", "available")
                 identity = ["vehicle", "plate", "route_id", "direction", "ts"]
                 events = (predictions.groupBy(*identity, "model_code", "activation_id")
                           .agg(F.sort_array(F.collect_list(stops)).alias("stops"))
-                          .withColumn("event_id", F.concat_ws(":", "vehicle", "ts", "model_code", "activation_id")))
+                          .withColumn("event_id", F.concat_ws(":", "vehicle", "ts", "model_code", "activation_id"))
+                          .withColumn("schema_version", F.lit(SCHEMA_VERSION)))
                 to_kafka(events, topics["predictions"], bootstrap)
                 write_batch(predictions, s.lake(STREAM_PREDICTIONS), batch_id, local_date())
                 snapshots = (snapshots.join(events.select(*identity, "stops"), identity, "left")
@@ -208,6 +215,29 @@ class MicroBatch:
             batch.unpersist()
 
 
+class DeadLetterBatch:
+    """foreachBatch function of dlq-corrupt: routes malformed/corrupt raw Kafka messages to DLQ + HDFS + metrics."""
+
+    def __init__(self, settings: Settings):
+        self.settings = settings
+
+    def __call__(self, batch, batch_id: int) -> None:
+        from pyspark.sql import functions as F
+
+        s, stream = self.settings, self.settings["stream"]
+        count = batch.count()
+        if not count:
+            return
+        append_metric(s.path(stream["metrics_dir"]), "dlq-corrupt",
+                      {"batch_id": batch_id, "at": time.time(), "corrupt_rows": int(count)})
+        dlq_topic = s["kafka"]["topics"].get("dlq")
+        if dlq_topic:
+            to_kafka(batch.withColumn("schema_version", F.lit(SCHEMA_VERSION)), dlq_topic,
+                     s["kafka"]["bootstrap"], key="raw_key")
+        write_batch(batch, s.lake(STREAM_DLQ), batch_id,
+                    F.to_date(F.timestamp_seconds(F.col("ingest_ts").cast("long") + UTC_OFFSET_S)))
+
+
 class RouteStats:
     """foreachBatch function of route-stats: the windows the watermark closed in this micro-batch."""
 
@@ -220,7 +250,8 @@ class RouteStats:
         s = self.settings
         if batch.isEmpty():
             return
-        batch = batch.withColumn("stats_id", F.concat_ws(":", "route_id", "direction", "window_start")).persist()
+        batch = (batch.withColumn("stats_id", F.concat_ws(":", "route_id", "direction", "window_start"))
+                 .withColumn("schema_version", F.lit(SCHEMA_VERSION)).persist())
         try:
             to_kafka(batch.withColumn("route_direction", F.concat_ws(":", "route_id", "direction")),
                      s["kafka"]["topics"]["route_stats"], s["kafka"]["bootstrap"], key="route_direction")
@@ -314,17 +345,45 @@ def run(settings: Settings) -> None:
                 .option("failOnDataLoss", "true")
                 .load())
 
+    raw_stream = topic("raw")
+    raw_value = F.col("value").cast("string").alias("raw_value")
+    raw_key = F.coalesce(F.col("key").cast("string"), F.lit("unknown")).alias("raw_key")
     message = F.from_json(F.col("value").cast("string"), message_schema()).alias("m")
     ingest_ts = (F.unix_micros(F.col("timestamp")) / 1_000_000.0).alias("ingest_ts")
-    fixes = (topic("raw").select(message, ingest_ts, F.col("partition").alias("kafka_partition"),
-                                 F.col("offset").alias("kafka_offset"))
-             .where(F.col("m.msgType") == WAYPOINT)
-             .select(*waypoint_columns(F.col("m.msgBusWayPoint")), "ingest_ts", "kafka_partition", "kafka_offset",
-                     F.when(F.col("m.source").isin("LIVE", "REPLAY", "SIMULATED"), F.col("m.source"))
-                     .otherwise("UNKNOWN").alias("source"))
-             .where(F.col("vehicle").isNotNull() & F.col("ts").isNotNull()))
+    parsed = raw_stream.select(raw_key, raw_value, message, ingest_ts)
+    is_valid_envelope = (
+        F.col("m").isNotNull()
+        & (F.col("m.msgType") == WAYPOINT)
+        & F.col("m.msgBusWayPoint.vehicle").isNotNull()
+        & (F.length(F.trim(F.col("m.msgBusWayPoint.vehicle"))) > 0)
+        & F.col("m.msgBusWayPoint.datetime").isNotNull()
+        & (F.col("m.msgBusWayPoint.datetime") >= MIN_EPOCH)
+        & F.col("m.msgBusWayPoint.x").isNotNull()
+        & F.col("m.msgBusWayPoint.y").isNotNull()
+    )
+    corrupt = (parsed.where(~F.coalesce(is_valid_envelope, F.lit(False)))
+               .select("raw_key", "raw_value", "ingest_ts",
+                       F.when(F.col("m").isNull(), F.lit("malformed_json"))
+                       .when(F.col("m.msgType") != WAYPOINT, F.lit("unexpected_msg_type"))
+                       .when(F.col("m.msgBusWayPoint.datetime").isNotNull()
+                             & (F.col("m.msgBusWayPoint.datetime") < MIN_EPOCH), F.lit("invalid_timestamp"))
+                       .when(F.col("m.msgBusWayPoint.x").isNull() | F.col("m.msgBusWayPoint.y").isNull(),
+                             F.lit("missing_coordinates"))
+                       .otherwise(F.lit("missing_vehicle_or_ts")).alias("reason")))
+    (corrupt.writeStream
+     .foreachBatch(DeadLetterBatch(settings))
+     .option("checkpointLocation", f"{checkpoint}/dlq")
+     .trigger(processingTime=stream["trigger"])
+     .queryName("dlq-corrupt")
+     .start())
 
+    fixes = (parsed.where(is_valid_envelope)
+             .select(*waypoint_columns(F.col("m.msgBusWayPoint")), "ingest_ts",
+                     F.coalesce(F.col("m.source"), F.lit("UNKNOWN")).alias("source")))
+
+    # P2-5: coalesce(1) + 1-minute trigger prevents HDFS NameNode small-files antipattern.
     (fixes.withColumn("skew_s", F.col("ingest_ts") - F.col("ts")).withColumn("date", local_date())
+     .coalesce(1)
      .writeStream.format("parquet")
      .option("path", settings.lake(STREAM_GPS))
      .option("checkpointLocation", f"{checkpoint}/archive")
@@ -333,10 +392,10 @@ def run(settings: Settings) -> None:
      .queryName("archive-gps")
      .start())
 
+    bbox = tuple(float(v) for v in settings.ml()["gps"]["bbox"])
     matched = fixes.groupBy("vehicle").applyInPandasWithState(
         vehicle_state_fn(str(settings.seed_dir), str(settings.mapping_path), int(stream["state_timeout_ms"]),
-                         float(stream["future_tolerance_s"]),
-                         float(settings.ml()["matching"]["max_gap_minutes"]) * 60),
+                         float(stream["future_tolerance_s"]), bbox),
         MATCHED_DDL, STATE_DDL, "append", GroupStateTimeout.ProcessingTimeTimeout)
     (matched.writeStream
      .foreachBatch(MicroBatch(settings))

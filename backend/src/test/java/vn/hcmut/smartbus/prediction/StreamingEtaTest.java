@@ -40,7 +40,7 @@ class StreamingEtaTest {
               "plate":"DEMO01","route_id":1,"direction":0,"observed_at_ms":1742778000000,
               "activation_id":42,"model_code":"rf-v1","status":"ready",
               "stops":[
-                {"seq":7,"station_id":101,"minutes":5,"eta_ms":1742778300000,"available":true},
+                {"seq":7,"station_id":101,"minutes":5,"plus_minus_minutes":2.0,"eta_ms":1742778300000,"available":true},
                 {"seq":8,"station_id":102,"minutes":null,"eta_ms":null,"available":false}
               ]
             }
@@ -88,8 +88,11 @@ class StreamingEtaTest {
         var vehicle = api.forVehicle("DEMO01");
         assertThat(vehicle.state()).isEqualTo(VehicleState.OK);
         assertThat(vehicle.stops().getFirst().minutes()).isEqualTo(4);
+        assertThat(vehicle.stops().getFirst().plusMinusMinutes()).isEqualTo(2);
         assertThat(vehicle.stops().getLast().state()).isEqualTo(PredictionRules.State.UNAVAILABLE);
-        assertThat(api.forStation(101).groups().getFirst().arrivals().getFirst().minutes()).isEqualTo(4);
+        var arrival = api.forStation(101).groups().getFirst().arrivals().getFirst();
+        assertThat(arrival.minutes()).isEqualTo(4);
+        assertThat(arrival.plusMinusMinutes()).isEqualTo(2);
         verifyNoInteractions(models);
     }
 }

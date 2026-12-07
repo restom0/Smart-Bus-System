@@ -2,8 +2,7 @@
 # Every key listed in smartbus_bigdata/config.py ENV can be overridden by that environment variable;
 # docker-compose.yml sets them for the containers.
 ml_config: ../ml/config.yaml          # matching, labels, models, split, test set: shared with the local pipeline
-seed_dir: ../backend/src/main/resources/db/seed  # same network as the web app; ../data/seed-mcpt adds the routes
-                                                # crawled from buyttphcm.com.vn (switch the backend seed with it)
+seed_dir: ../data/seed-mcpt                      # 195 MCPT routes (P1-3, aligned with backend V6 migration)
 out_dir: out                          # model packages, test set, reports, sensor profile
 
 kaggle:                               # HCMC BUS GPS DATASET: 517 JSON files, 34.9 GB, 2025-03-20 -> 2025-05-11
@@ -16,7 +15,7 @@ lake:
 spark:
   master: local[*]
   shuffle_partitions: 64
-  driver_memory: 2g
+  driver_memory: 4g
   executor_memory: 3g
   batch_cores: 4                      # spark.cores.max of a batch run on the standalone cluster
   stream_cores: 2                     # the streaming job keeps these cores while it runs
@@ -35,6 +34,7 @@ kafka:
     matched: bus.gps.matched          # every fix after map-matching with its status, key = vehicle
     predictions: bus.eta.predictions  # one event per accepted fix with the ETA of every stop ahead
     route_stats: bus.route.stats      # one record per route direction and event-time window
+    dlq: bus.gps.dlq                  # dead-letter topic: malformed JSON or invalid envelope on bus.gps.raw
 
 stream:
   trigger: 5 seconds

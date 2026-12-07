@@ -2,7 +2,7 @@ import "leaflet/dist/leaflet.css";
 
 import L from "leaflet";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapContainer, TileLayer, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, ZoomControl, useMap } from "react-leaflet";
 
 export interface MapStation {
   id: number;
@@ -16,6 +16,14 @@ export interface MapVehicle {
   lat: number;
   lng: number;
   stale?: boolean;
+  /** Optional ETA label for map pills ("4 phút" or "Xe sắp đến", never "0 phút" or "± N", BR-05/BR-09). */
+  etaLabel?: string | null;
+}
+
+export { formatMapEtaPill } from "../lib/format";
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
 export interface TransitMapProps {
@@ -54,15 +62,16 @@ export function TransitMapView(props: TransitMapProps) {
   }), []);
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", minHeight: 280 }}>
-      <MapContainer center={HCMC} zoom={13} preferCanvas zoomControl scrollWheelZoom
+      <MapContainer center={HCMC} zoom={13} preferCanvas zoomControl={false} scrollWheelZoom
         style={{ width: "100%", height: "100%", background: "#e9eef2" }} aria-label={props.label}>
+        <ZoomControl position="topright" />
         <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} maxNativeZoom={CUSTOM_TILES ? 19 : 16} maxZoom={19}
           eventHandlers={tileEvents} />
         {LABEL_URL && <TileLayer url={LABEL_URL} maxNativeZoom={16} maxZoom={19} />}
         <Layers {...props} />
       </MapContainer>
       {tilesFailed && (
-        <div role="status" style={{ position: "absolute", top: 12, left: 56, right: 12, zIndex: 400, padding: "8px 12px",
+        <div role="status" style={{ position: "absolute", top: 12, left: 12, right: 56, zIndex: 400, padding: "8px 12px",
           borderRadius: 10, background: "#fff", boxShadow: "var(--shadow-1)", fontSize: 13 }}>
           Không tải được nền bản đồ. Trạm, lộ trình và xe vẫn hiển thị.
         </div>
@@ -72,13 +81,55 @@ export function TransitMapView(props: TransitMapProps) {
   );
 }
 
+/** Escape untrusted text into a plain DOM text node so Leaflet never interprets station names as HTML. */
+function safeTooltipContent(text: string): HTMLElement {
+  const span = document.createElement("span");
+  span.textContent = text;
+  return span;
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function vehicleDivIcon(stale: boolean, etaLabel?: string | null): L.DivIcon {
+  const pill = etaLabel ? `<span style="margin-left:4px;font-size:12px;font-weight:700;color:${COLORS.ink};white-space:nowrap">${escapeHtml(etaLabel)}</span>` : "";
+  const width = etaLabel ? Math.max(82, 36 + etaLabel.length * 7) : 30;
+  return L.divIcon({
+    className: "",
+    iconSize: [width, 30],
+    iconAnchor: [Math.round(width / 2), 15],
+    html: `<span style="display:inline-flex;align-items:center;justify-content:center;height:30px;padding:${etaLabel ? "0 8px 0 6px" : "0"};min-width:30px;border-radius:9px;
+      background:${stale ? COLORS.muted : COLORS.accent};border:2px solid ${COLORS.ink};box-shadow:0 2px 6px rgba(15,30,46,.3)">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${COLORS.ink}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="4" y="3" width="16" height="15" rx="3"></rect><path d="M4 11h16M8 18v2M16 18v2"></path></svg>${pill}</span>`,
+  });
+}
+
+function clusterDivIcon(count: number): L.DivIcon {
+  const size = count >= 100 ? 38 : count >= 20 ? 34 : 30;
+  return L.divIcon({
+    className: "",
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    html: `<span style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:50%;
+      background:${COLORS.primary};color:#fff;font-size:12px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,30,46,.28)">${count}</span>`,
+  });
+}
+
 function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSelectStation, onSelectVehicle }: TransitMapProps) {
   const map = useMap();
   const renderer = useMemo(() => L.canvas({ padding: 0.5 }), []);
-  // Latest click handlers, so a page passing a new function does not rebuild thousands of markers.
+  // Latest click handlers and lookup tables, so selection or refetch never rebuilds all station markers.
   const handlers = useRef({ onSelectStation, onSelectVehicle });
+  const lookupRef = useRef<{ stations?: MapStation[]; routeStops?: MapStation[]; hasPath: boolean }>({
+    stations,
+    routeStops,
+    hasPath: Boolean(path?.length),
+  });
   useEffect(() => {
     handlers.current = { onSelectStation, onSelectVehicle };
+    lookupRef.current = { stations, routeStops, hasPath: Boolean(path?.length) };
   });
 
   // Leaflet measures its container once. Follow later size changes (hidden tab, rotation, lazy layout) and
@@ -103,24 +154,62 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     else pendingView.current = view;
   }, [map]);
 
+  const [zoom, setZoom] = useState(() => map.getZoom());
+  useEffect(() => {
+    const onZoom = () => setZoom(map.getZoom());
+    map.on("zoomend", onZoom);
+    return () => {
+      map.off("zoomend", onZoom);
+    };
+  }, [map]);
+
   useEffect(() => {
     if (!stations?.length) return;
     const routeIds = new Set(routeStops?.map((s) => s.id));
     const layer = L.layerGroup();
-    for (const station of stations) {
-      if (routeIds.has(station.id) || station.id === selectedStationId) continue;
-      L.circleMarker([station.lat, station.lng], {
-        renderer, radius: 4, color: COLORS.muted, weight: 2, fillColor: "#fff", fillOpacity: 1,
-      })
-        .bindTooltip(station.name)
-        .on("click", () => handlers.current.onSelectStation?.(station.id))
-        .addTo(layer);
+    const otherStations = stations.filter((s) => !routeIds.has(s.id));
+    // Cluster stations into grid cells at low zoom (< 14) to keep the map readable (A2).
+    if (zoom < 14 && otherStations.length > 40) {
+      const cellDeg = zoom <= 11 ? 0.035 : zoom === 12 ? 0.018 : 0.009;
+      const buckets = new Map<string, MapStation[]>();
+      for (const s of otherStations) {
+        const key = `${Math.floor(s.lat / cellDeg)}:${Math.floor(s.lng / cellDeg)}`;
+        const list = buckets.get(key);
+        if (list) list.push(s);
+        else buckets.set(key, [s]);
+      }
+      for (const group of buckets.values()) {
+        if (group.length === 1) {
+          const station = group[0];
+          L.circleMarker([station.lat, station.lng], {
+            renderer, radius: 4, color: COLORS.muted, weight: 2, fillColor: "#fff", fillOpacity: 1,
+          })
+            .bindTooltip(safeTooltipContent(station.name))
+            .on("click", () => handlers.current.onSelectStation?.(station.id))
+            .addTo(layer);
+        } else {
+          const lat = group.reduce((a, s) => a + s.lat, 0) / group.length;
+          const lng = group.reduce((a, s) => a + s.lng, 0) / group.length;
+          L.marker([lat, lng], { icon: clusterDivIcon(group.length), title: `${group.length} trạm` })
+            .on("click", () => map.setView([lat, lng], Math.min(15, zoom + 2), { animate: !prefersReducedMotion() }))
+            .addTo(layer);
+        }
+      }
+    } else {
+      for (const station of otherStations) {
+        L.circleMarker([station.lat, station.lng], {
+          renderer, radius: 4, color: COLORS.muted, weight: 2, fillColor: "#fff", fillOpacity: 1,
+        })
+          .bindTooltip(safeTooltipContent(station.name))
+          .on("click", () => handlers.current.onSelectStation?.(station.id))
+          .addTo(layer);
+      }
     }
     layer.addTo(map);
     return () => {
       layer.remove();
     };
-  }, [map, renderer, stations, routeStops, selectedStationId]);
+  }, [map, renderer, stations, routeStops, zoom]);
 
   useEffect(() => {
     const layer = L.layerGroup();
@@ -128,11 +217,10 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
       L.polyline(path, { color: COLORS.primary, weight: 5, opacity: 0.9 }).addTo(layer);
     }
     for (const stop of routeStops ?? []) {
-      if (stop.id === selectedStationId) continue;
       L.circleMarker([stop.lat, stop.lng], {
         renderer, radius: 6, color: COLORS.primary, weight: 3, fillColor: "#fff", fillOpacity: 1,
       })
-        .bindTooltip(stop.name)
+        .bindTooltip(safeTooltipContent(stop.name))
         .on("click", () => handlers.current.onSelectStation?.(stop.id))
         .addTo(layer);
     }
@@ -140,55 +228,142 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     return () => {
       layer.remove();
     };
-  }, [map, renderer, path, routeStops, selectedStationId]);
+  }, [map, renderer, path, routeStops]);
 
   // Frame the route only when its geometry changes, not on every live refresh.
   useEffect(() => {
     if (!path || path.length < 2) return;
-    showWhenSized(() => map.fitBounds(L.latLngBounds(path), { padding: [32, 32] }));
+    showWhenSized(() => map.fitBounds(L.latLngBounds(path), { padding: [32, 32], animate: !prefersReducedMotion() }));
   }, [map, path, showWhenSized]);
 
+  const centeredSelection = useRef<number | null>(null);
   useEffect(() => {
-    if (selectedStationId == null) return;
+    if (selectedStationId == null) {
+      centeredSelection.current = null;
+      return;
+    }
     const station = [...(routeStops ?? []), ...(stations ?? [])].find((s) => s.id === selectedStationId);
     if (!station) return;
     const marker = L.circleMarker([station.lat, station.lng], {
       renderer, radius: 9, color: COLORS.ink, weight: 3, fillColor: COLORS.accent, fillOpacity: 1,
     })
-      .bindTooltip(station.name, { permanent: true, direction: "right", offset: [10, 0] })
+      .bindTooltip(safeTooltipContent(station.name), { permanent: true, direction: "right", offset: [10, 0] })
       .addTo(map);
-    if (!path?.length) {
-      showWhenSized(() => map.setView([station.lat, station.lng], Math.max(map.getZoom(), 15)));
+    if (centeredSelection.current !== selectedStationId && !lookupRef.current.hasPath) {
+      centeredSelection.current = selectedStationId;
+      showWhenSized(() => map.setView([station.lat, station.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() }));
     }
     return () => {
       marker.remove();
     };
-  }, [map, renderer, stations, routeStops, selectedStationId, path, showWhenSized]);
+  }, [map, renderer, stations, routeStops, selectedStationId, showWhenSized]);
+
+  const vehicleLayerRef = useRef<L.LayerGroup | null>(null);
+  const vehicleMarkersRef = useRef<Map<string, { marker: L.Marker; stale: boolean; etaLabel: string | null }>>(new Map());
+  useEffect(() => {
+    const layer = L.layerGroup().addTo(map);
+    vehicleLayerRef.current = layer;
+    const tracked = vehicleMarkersRef.current;
+    return () => {
+      tracked.clear();
+      layer.remove();
+      vehicleLayerRef.current = null;
+    };
+  }, [map]);
 
   useEffect(() => {
-    if (!vehicles?.length) return;
-    const layer = L.layerGroup();
-    for (const vehicle of vehicles) {
-      const icon = L.divIcon({
-        className: "",
-        iconSize: [30, 30],
-        iconAnchor: [15, 15],
-        html: `<span style="display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:9px;
-          background:${vehicle.stale ? COLORS.muted : COLORS.accent};border:2px solid ${COLORS.ink};box-shadow:0 2px 6px rgba(15,30,46,.3)">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="${COLORS.ink}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="4" y="3" width="16" height="15" rx="3"></rect><path d="M4 11h16M8 18v2M16 18v2"></path></svg></span>`,
-      });
-      L.marker([vehicle.lat, vehicle.lng], { icon, keyboard: false, title: vehicle.plate })
-        .on("click", () => handlers.current.onSelectVehicle?.(vehicle.plate))
-        .addTo(layer);
+    const layer = vehicleLayerRef.current;
+    if (!layer) return;
+    const tracked = vehicleMarkersRef.current;
+    const seen = new Set<string>();
+    for (const vehicle of vehicles ?? []) {
+      seen.add(vehicle.plate);
+      const stale = Boolean(vehicle.stale);
+      const etaLabel = vehicle.etaLabel ?? null;
+      const existing = tracked.get(vehicle.plate);
+      if (existing) {
+        existing.marker.setLatLng([vehicle.lat, vehicle.lng]);
+        if (existing.stale !== stale || existing.etaLabel !== etaLabel) {
+          existing.marker.setIcon(vehicleDivIcon(stale, etaLabel));
+          existing.stale = stale;
+          existing.etaLabel = etaLabel;
+        }
+      } else {
+        const marker = L.marker([vehicle.lat, vehicle.lng], {
+          icon: vehicleDivIcon(stale, etaLabel),
+          title: etaLabel ? `${vehicle.plate} · ${etaLabel}` : vehicle.plate,
+        })
+          .on("click", () => handlers.current.onSelectVehicle?.(vehicle.plate))
+          .addTo(layer);
+        tracked.set(vehicle.plate, { marker, stale, etaLabel });
+      }
     }
-    layer.addTo(map);
-    return () => {
-      layer.remove();
-    };
-  }, [map, vehicles]);
+    for (const [plate, entry] of tracked.entries()) {
+      if (!seen.has(plate)) {
+        entry.marker.remove();
+        tracked.delete(plate);
+      }
+    }
+  }, [vehicles]);
 
-  return null;
+  return <LocateControl />;
+}
+
+function LocateControl() {
+  const map = useMap();
+  const [locating, setLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
+  const userMarkerRef = useRef<L.CircleMarker | null>(null);
+
+  useEffect(() => () => {
+    userMarkerRef.current?.remove();
+  }, []);
+
+  const locate = () => {
+    if (!navigator.geolocation) {
+      setGeoError("Trình duyệt không hỗ trợ định vị");
+      return;
+    }
+    setLocating(true);
+    setGeoError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false);
+        const coords: [number, number] = [pos.coords.latitude, pos.coords.longitude];
+        userMarkerRef.current?.remove();
+        userMarkerRef.current = L.circleMarker(coords, {
+          radius: 8, color: "#fff", weight: 3, fillColor: COLORS.primary, fillOpacity: 1,
+        }).bindTooltip(safeTooltipContent("Vị trí của tôi")).addTo(map);
+        map.setView(coords, Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() });
+      },
+      () => {
+        setLocating(false);
+        setGeoError("Không lấy được vị trí hiện tại");
+      },
+      { enableHighAccuracy: true, timeout: 8000 },
+    );
+  };
+
+  return (
+    <div style={{ position: "absolute", right: 12, top: 88, zIndex: 400, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        onClick={locate}
+        disabled={locating}
+        aria-label="Vị trí của tôi"
+        title="Vị trí của tôi"
+        style={{ background: "var(--surface)", boxShadow: "var(--shadow-1)", padding: "0 10px" }}
+      >
+        {locating ? "Đang định vị…" : "Vị trí của tôi"}
+      </button>
+      {geoError && (
+        <span role="status" style={{ fontSize: 12, padding: "4px 8px", borderRadius: 8, background: "var(--surface)", boxShadow: "var(--shadow-1)", color: "var(--danger)" }}>
+          {geoError}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function Legend() {
@@ -197,8 +372,9 @@ function Legend() {
       display: "inline-block" }} />
   );
   return (
-    <div style={{ position: "absolute", left: 16, bottom: 20, zIndex: 400, display: "flex", flexWrap: "wrap", gap: "6px 16px",
-      alignItems: "center", padding: "10px 14px", borderRadius: 12, background: "#fff", boxShadow: "var(--shadow-1)", fontSize: 13 }}>
+    <div style={{ position: "absolute", left: 12, top: 12, zIndex: 400, display: "flex", flexWrap: "wrap", gap: "6px 14px",
+      alignItems: "center", padding: "8px 12px", borderRadius: 12, background: "rgba(255, 255, 255, 0.94)",
+      boxShadow: "var(--shadow-1)", fontSize: 12, pointerEvents: "none", maxWidth: "calc(100% - 72px)" }}>
       <span className="row" style={{ gap: 6 }}>{dot(COLORS.primary)}Trạm trên tuyến chọn</span>
       <span className="row" style={{ gap: 6 }}>{dot(COLORS.muted)}Trạm khác</span>
       <span className="row" style={{ gap: 6 }}>{dot(COLORS.ink, COLORS.accent, 14)}Đang chọn</span>

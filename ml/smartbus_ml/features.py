@@ -24,6 +24,9 @@ FEATURES = [
 LABEL = "minutes_to_arrival"
 TRIP_ID = "trip_id"
 OBSERVED_AT = "observed_at"
+SERVICE_DATE = "service_date"
+# Last GPS fix used to construct this trip's labels (epoch seconds; never a model feature).
+LABEL_AVAILABLE_AT = "label_available_at"
 LOCAL_TZ = "Asia/Ho_Chi_Minh"
 
 # Vietnam has kept UTC+7 without daylight saving since 1975, so the clock features need no time zone database

@@ -2,6 +2,7 @@ package vn.hcmut.smartbus.evaluation;
 
 import java.io.IOException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -64,6 +65,7 @@ final class TestSetParser {
         double labelMin = Double.POSITIVE_INFINITY;
         double labelMax = Double.NEGATIVE_INFINITY;
         boolean hasTime = table.has(FeatureCatalog.OBSERVED_AT);
+        boolean hasServiceDate = table.has(FeatureCatalog.SERVICE_DATE);
         for (int row = 0; row < table.size(); row++) {
             int line = CsvTable.lineNumber(row);
             boolean rowOk = true;
@@ -74,6 +76,14 @@ final class TestSetParser {
             } else if (TextLimits.length(trip) > MAX_TRIP_ID) {
                 errors.add(new RecordError(line, FeatureCatalog.TRIP_ID, "trip_id tối đa " + MAX_TRIP_ID + " ký tự"));
                 rowOk = false;
+            }
+            if (hasServiceDate) {
+                String sd = table.value(row, FeatureCatalog.SERVICE_DATE);
+                if (sd == null || sd.isEmpty() || parseServiceDate(sd) == null) {
+                    errors.add(new RecordError(line, FeatureCatalog.SERVICE_DATE,
+                            "service_date phải đúng định dạng YYYY-MM-DD"));
+                    rowOk = false;
+                }
             }
             for (String feature : FeatureCatalog.FEATURES) {
                 if (!isFinite(table.value(row, feature))) {
@@ -111,6 +121,14 @@ final class TestSetParser {
                     from = from == null || at.isBefore(from) ? at : from;
                     to = to == null || at.isAfter(to) ? at : to;
                 }
+            } else if (hasServiceDate) {
+                LocalDate date = parseServiceDate(table.value(row, FeatureCatalog.SERVICE_DATE));
+                if (date != null) {
+                    Instant dayStart = date.atStartOfDay(FeatureCatalog.LOCAL_ZONE).toInstant();
+                    Instant dayEnd = date.plusDays(1).atStartOfDay(FeatureCatalog.LOCAL_ZONE).minusSeconds(1).toInstant();
+                    from = from == null || dayStart.isBefore(from) ? dayStart : from;
+                    to = to == null || dayEnd.isAfter(to) ? dayEnd : to;
+                }
             }
         }
         if (labelMax <= labelMin && table.size() >= MIN_ROWS) {
@@ -128,6 +146,17 @@ final class TestSetParser {
             return Double.isFinite(Double.parseDouble(text));
         } catch (NumberFormatException ex) {
             return false;
+        }
+    }
+
+    private static LocalDate parseServiceDate(String text) {
+        if (text == null || text.isEmpty()) {
+            return null;
+        }
+        try {
+            return LocalDate.parse(text.trim());
+        } catch (DateTimeParseException ex) {
+            return null;
         }
     }
 

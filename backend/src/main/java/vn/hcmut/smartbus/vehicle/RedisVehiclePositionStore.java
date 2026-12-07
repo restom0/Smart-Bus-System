@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
@@ -68,6 +69,20 @@ public class RedisVehiclePositionStore implements VehiclePositionStore {
     public Optional<VehiclePosition> find(String plate) {
         Map<Object, Object> fields = redis.opsForHash().entries(VEHICLE_KEY + Vehicle.normalizePlate(plate));
         return fields.isEmpty() ? Optional.empty() : Optional.of(parse(fields));
+    }
+
+    @Override
+    public List<VehiclePosition> findAll() {
+        Map<String, VehiclePosition> positions = new HashMap<>();
+        try (var keys = redis.scan(ScanOptions.scanOptions().match(VEHICLE_KEY + "*").count(200).build())) {
+            keys.forEachRemaining(key -> {
+                Map<Object, Object> fields = redis.opsForHash().entries(key);
+                if (!fields.isEmpty()) {
+                    positions.put(key, parse(fields));
+                }
+            });
+        }
+        return List.copyOf(positions.values());
     }
 
     @Override

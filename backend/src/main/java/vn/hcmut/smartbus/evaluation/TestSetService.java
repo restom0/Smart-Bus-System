@@ -51,8 +51,17 @@ public class TestSetService {
 
     @Transactional(readOnly = true)
     public List<TestSetSummary> list() {
-        return testSets.findAllByOrderByCreatedAtDesc().stream()
-                .map(set -> TestSetSummary.of(set, jobs.countByTestSetId(set.getId()))).toList();
+        List<TestSet> sets = testSets.findAllByOrderByCreatedAtDesc();
+        if (sets.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, Long> counts = new LinkedHashMap<>();
+        for (EvaluationJobRepository.TestSetJobCount row : jobs.countByTestSetIds(sets.stream().map(TestSet::getId).toList())) {
+            counts.put(row.getTestSetId(), row.getCount());
+        }
+        return sets.stream()
+                .map(set -> TestSetSummary.of(set, counts.getOrDefault(set.getId(), 0L)))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -67,7 +76,7 @@ public class TestSetService {
         List<Map<String, String>> preview = new ArrayList<>();
         List<String> columns = List.of(set.getColumnsCsv().split(","));
         try {
-            CsvTable table = CsvTable.parse(contents.content(testSetId));
+            CsvTable table = CsvTable.parsePreview(contents.content(testSetId), PREVIEW_ROWS);
             for (int row = 0; row < Math.min(PREVIEW_ROWS, table.size()); row++) {
                 Map<String, String> values = new LinkedHashMap<>();
                 for (String column : table.header()) {

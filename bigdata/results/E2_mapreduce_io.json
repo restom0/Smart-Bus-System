@@ -1,0 +1,12 @@
+{
+  "experiment": "E2_mapreduce_io",
+  "input_records": 21072,
+  "naive_shuffle_records": 21072,
+  "naive_shuffle_bytes": 356260,
+  "combiner_shuffle_records": 24,
+  "combiner_shuffle_bytes": 558,
+  "shuffle_bytes_reduction_pct": 99.84,
+  "naive_elapsed_ms": 211.27,
+  "combiner_elapsed_ms": 121.4,
+  "output_groups": 24
+}

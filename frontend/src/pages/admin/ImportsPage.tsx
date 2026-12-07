@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { DataView, EmptyState, ErrorAlert, Spinner } from "../../components/ui";
+import { DataView, EmptyState, ErrorAlert, Spinner, usePageTitle } from "../../components/ui";
 import { useImportDetail, useImports } from "../../lib/adminQueries";
 import { dateTime, shortDateTime } from "../../lib/format";
 import type { ImportRow, ImportStatus } from "../../lib/types";
@@ -26,6 +26,7 @@ function kindLabel(row: ImportRow): string {
 
 /** FR-08: every import with its counts, status and the reason for each rejected record. */
 export function ImportsPage() {
+  usePageTitle("Lịch sử nhập dữ liệu");
   const imports = useImports();
   const [params, setParams] = useSearchParams();
   const selectedId = Number(params.get("id")) || imports.data?.[0]?.id || null;
@@ -34,7 +35,7 @@ export function ImportsPage() {
   return (
     <>
       <h1 className="page-title">Lịch sử nhập dữ liệu</h1>
-      <ErrorAlert error={imports.error} />
+      <ErrorAlert error={imports.error} onRetry={() => void imports.refetch()} />
       {imports.isPending ? <Spinner /> : (
         <div className={`${css.columns} ${css.columnsWide}`}>
           <DataView
@@ -85,8 +86,23 @@ function ImportDetailPanel({ importId }: { importId: number }) {
   const [page, setPage] = useState(0);
   const detail = useImportDetail(importId, page);
   if (detail.isPending) return <section className="card"><Spinner /></section>;
-  if (detail.error || !detail.data) return <ErrorAlert error={detail.error} />;
+  if (detail.error || !detail.data) return <ErrorAlert error={detail.error} onRetry={() => void detail.refetch()} />;
   const { job, errors, pageSize, storedErrors } = detail.data;
+  const downloadErrors = () => {
+    const header = "line_no,field,message";
+    const rows = errors.map((e) => [
+      e.lineNo ?? "",
+      `"${(e.field ?? "").replace(/"/g, '""')}"`,
+      `"${e.message.replace(/"/g, '""')}"`,
+    ].join(","));
+    const blob = new Blob([[header, ...rows].join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `import-errors-${job.id}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const shown = detail.data.page;
   const pages = Math.max(1, Math.ceil(storedErrors / pageSize));
   const first = shown * pageSize + 1;
@@ -142,9 +158,14 @@ function ImportDetailPanel({ importId }: { importId: number }) {
             ))}
           </ul>
           <p className={css.small}>Bản ghi lỗi không được đưa vào dữ liệu tra cứu.</p>
-          <Link to={fixLink.to} className="btn btn-secondary" style={{ alignSelf: "flex-start", color: "var(--ink)" }}>
-            {fixLink.label}
-          </Link>
+          <div className="row" style={{ gap: 10 }}>
+            <Link to={fixLink.to} className="btn btn-secondary" style={{ color: "var(--ink)" }}>
+              {fixLink.label}
+            </Link>
+            <button type="button" className="btn btn-secondary" onClick={downloadErrors}>
+              Tải file lỗi (.csv)
+            </button>
+          </div>
         </>
       ) : <p className={css.small}>Không có bản ghi lỗi.</p>}
     </section>

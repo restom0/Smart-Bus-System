@@ -1,5 +1,5 @@
 # Smart Bus App training pipeline (FR-10). Paths are relative to this file.
-seed_dir: ../backend/src/main/resources/db/seed   # routes, stops, geometry, vehicles (same data as the backend)
+seed_dir: ../data/seed-mcpt                       # 195 MCPT routes, stops, geometry, vehicles (P1-3)
 raw_dir: data/raw                                 # put the Kaggle "HCMC BUS GPS DATASET" files here
 out_dir: out
 timezone: Asia/Ho_Chi_Minh                        # used for timestamps without a zone
@@ -15,6 +15,8 @@ matching:
   max_offset_m: 150          # farther than this from both directions = off route
   backtrack_m: 120           # GPS jitter tolerated before a new trip starts
   max_gap_minutes: 20
+  max_dwell_minutes: 15      # P1-6: split stationary layover/terminal dwell (<50m over 15 min)
+  dwell_distance_m: 50
   min_points_per_trip: 8
 
 labels:
@@ -23,9 +25,12 @@ labels:
   max_stops_ahead: 30
   max_minutes: 180           # BR-06
 
-split:                       # by trip start time; the rest is the test set
+split:                       # time cutoffs by trip start; purge whole trips whose evidence crosses a cutoff
   train: 0.70
   validation: 0.15
+  # Freeze BOTH timezone-qualified cutoffs before a real-data experiment (overrides fractions):
+  # train_before: "2025-04-20T00:00:00+07:00"
+  # test_from: "2025-04-30T00:00:00+07:00"
 
 models:
   random_forest: {n_estimators: 60, max_depth: 14, min_samples_leaf: 20, max_samples: 0.5}   # keeps the ONNX file small enough to serve

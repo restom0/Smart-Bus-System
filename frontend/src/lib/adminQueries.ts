@@ -10,6 +10,7 @@ import type {
   ImportDetail,
   ImportRow,
   JobRow,
+  ModelDetail,
   ModelImportResult,
   ModelSummary,
   RouteForm,
@@ -61,6 +62,14 @@ export function useAdminStations(query: string, enabled = true) {
   });
 }
 
+export function useAdminStation(stationId: number | undefined) {
+  return useQuery({
+    queryKey: ["admin", "station", stationId],
+    queryFn: () => api<AdminStationRow>(`/api/v1/admin/stations/${stationId}`),
+    enabled: stationId !== undefined && !Number.isNaN(stationId),
+  });
+}
+
 export function useStationReferences(stationId: number | null) {
   return useQuery({
     queryKey: ["admin", "station-references", stationId],
@@ -74,7 +83,16 @@ function useInvalidateTransit() {
   const client = useQueryClient();
   return () => {
     void client.invalidateQueries({ queryKey: ["admin"] });
-    for (const key of ["route", "route-search", "station", "station-search", "station-markers", "station-arrivals"]) {
+    for (const key of [
+      "route",
+      "route-search",
+      "route-vehicles",
+      "vehicle-predictions",
+      "station",
+      "station-search",
+      "station-markers",
+      "station-arrivals",
+    ]) {
       void client.invalidateQueries({ queryKey: [key] });
     }
   };
@@ -98,6 +116,40 @@ export function useSetRouteStatus() {
     mutationFn: ({ id, active }: { id: number; active: boolean }) =>
       api<{ id: number }>(`/api/v1/admin/routes/${id}/${active ? "activate" : "deactivate"}`, { method: "POST" }),
     onSuccess: invalidate,
+  });
+}
+
+export function useUpdateRouteStops(routeId: number, direction: number) {
+  const invalidate = useInvalidateTransit();
+  return useMutation({
+    mutationFn: (stops: { seq: number; stationId: number }[]) =>
+      api<{ id: number }>(`/api/v1/admin/routes/${routeId}/stops/${direction}`, {
+        method: "PUT",
+        body: { stops },
+      }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateRouteSchedules(routeId: number, direction: number) {
+  const invalidate = useInvalidateTransit();
+  return useMutation({
+    mutationFn: (departures: string[]) =>
+      api<{ id: number }>(`/api/v1/admin/routes/${routeId}/schedules/${direction}`, {
+        method: "PUT",
+        body: { departures },
+      }),
+    onSuccess: invalidate,
+  });
+}
+
+export function useGenerateSchedules(routeId: number) {
+  return useMutation({
+    mutationFn: (body: { firstTime: string; lastTime: string; headwayMinutes: number }) =>
+      api<{ departures: string[] }>(`/api/v1/admin/routes/${routeId}/schedules/generate`, {
+        method: "POST",
+        body,
+      }),
   });
 }
 
@@ -231,8 +283,20 @@ export function useActivations() {
 }
 
 /** `expectedActivationId`: latest activation the Admin saw (0: none); the API answers 409 if it has changed since. */
-function guarded(path: string, expectedActivationId: number | undefined) {
-  return expectedActivationId === undefined ? path : `${path}?expectedActivationId=${expectedActivationId}`;
+function guarded(path: string, expectedActivationId: number | undefined, reason?: string) {
+  const params = new URLSearchParams();
+  if (expectedActivationId !== undefined) params.set("expectedActivationId", String(expectedActivationId));
+  if (reason && reason.trim()) params.set("reason", reason.trim());
+  const qs = params.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
+export function useModelDetail(modelId: number | null) {
+  return useQuery({
+    queryKey: ["models", "detail", modelId],
+    queryFn: () => api<ModelDetail>(`/api/v1/models/${modelId}`),
+    enabled: modelId !== null,
+  });
 }
 
 export function useModelEvaluations(modelId: number | null) {
@@ -248,8 +312,8 @@ export function useModelEvaluations(modelId: number | null) {
 export function useActivateModel() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ modelId, expectedActivationId }: { modelId: number; expectedActivationId?: number }) =>
-      api<ModelSummary>(guarded(`/api/v1/admin/models/${modelId}/activate`, expectedActivationId), { method: "POST" }),
+    mutationFn: ({ modelId, expectedActivationId, reason }: { modelId: number; expectedActivationId?: number; reason?: string }) =>
+      api<ModelSummary>(guarded(`/api/v1/admin/models/${modelId}/activate`, expectedActivationId, reason), { method: "POST" }),
     onSettled: () => client.invalidateQueries({ queryKey: ["models"] }),
   });
 }
@@ -257,8 +321,11 @@ export function useActivateModel() {
 export function useRollbackModel() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (expectedActivationId?: number) =>
-      api<ModelSummary>(guarded("/api/v1/admin/models/rollback", expectedActivationId), { method: "POST" }),
+    mutationFn: (arg?: number | { expectedActivationId?: number; reason?: string }) => {
+      const expectedActivationId = typeof arg === "number" ? arg : arg?.expectedActivationId;
+      const reason = typeof arg === "object" ? arg?.reason : undefined;
+      return api<ModelSummary>(guarded("/api/v1/admin/models/rollback", expectedActivationId, reason), { method: "POST" });
+    },
     onSettled: () => client.invalidateQueries({ queryKey: ["models"] }),
   });
 }
@@ -313,5 +380,14 @@ export function useComparison(testSetId: number | null, enabled: boolean, poll: 
     enabled,
     retry: false,
     refetchInterval: pollInterval(poll),
+  });
+}
+
+export function useStreamingHealth(role: "ADMIN" | "DATA_SCIENTIST") {
+  const prefix = role === "ADMIN" ? "/api/v1/admin" : "/api/v1/ds";
+  return useQuery({
+    queryKey: ["streaming", "health", role],
+    queryFn: () => api<import("./types").StreamingHealthSnapshot>(`${prefix}/streaming-health`),
+    refetchInterval: 10_000,
   });
 }

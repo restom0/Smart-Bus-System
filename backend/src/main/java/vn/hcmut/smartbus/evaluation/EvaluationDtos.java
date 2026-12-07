@@ -36,12 +36,45 @@ public final class EvaluationDtos {
     public record JobRow(long id, long modelId, String modelCode, String algorithm, ModelVersion.Family family,
             long testSetId, String testSetCode, int testSetVersion, String testSetLabel, EvaluationJob.Status status,
             EvaluationJob.Trigger trigger,
-            Integer sampleCount, Integer failedSampleCount, Double mae, Double rmse, Double r2, String message,
+            Integer sampleCount, Integer failedSampleCount, Integer processedCount, Integer totalCount,
+            Double mae, Double rmse, Double r2, String message,
             Instant createdAt, Instant finishedAt) {
+
+        public JobRow(long id, long modelId, String modelCode, String algorithm, ModelVersion.Family family,
+                long testSetId, String testSetCode, int testSetVersion, String testSetLabel, EvaluationJob.Status status,
+                EvaluationJob.Trigger trigger, Integer sampleCount, Integer failedSampleCount, Double mae, Double rmse,
+                Double r2, String message, Instant createdAt, Instant finishedAt) {
+            this(id, modelId, modelCode, algorithm, family, testSetId, testSetCode, testSetVersion, testSetLabel, status,
+                    trigger, sampleCount, failedSampleCount, sampleCount, sampleCount, mae, rmse, r2, message,
+                    createdAt, finishedAt);
+        }
+    }
+
+    public record BreakdownBucket(String segment, int samples, double mae, double rmse,
+            Double meanActual, Double meanPredicted) {
+
+        public BreakdownBucket(String segment, int samples, double mae, double rmse) {
+            this(segment, samples, mae, rmse, null, null);
+        }
+    }
+
+    public record EvaluationBreakdown(List<BreakdownBucket> byHourBand, List<BreakdownBucket> byRoute,
+            List<BreakdownBucket> byHorizon, Double routeEquityGap) {
+
+        public EvaluationBreakdown(List<BreakdownBucket> byHourBand, List<BreakdownBucket> byRoute,
+                List<BreakdownBucket> byHorizon) {
+            this(byHourBand, byRoute, byHorizon, null);
+        }
     }
 
     public record ComparisonRow(long modelId, String modelCode, String algorithm, ModelVersion.Family family,
-            double mae, double rmse, double r2, int sampleCount, boolean bestMae, Instant finishedAt) {
+            double mae, double rmse, double r2, int sampleCount, boolean bestMae, Instant finishedAt,
+            EvaluationBreakdown breakdown) {
+
+        public ComparisonRow(long modelId, String modelCode, String algorithm, ModelVersion.Family family,
+                double mae, double rmse, double r2, int sampleCount, boolean bestMae, Instant finishedAt) {
+            this(modelId, modelCode, algorithm, family, mae, rmse, r2, sampleCount, bestMae, finishedAt, null);
+        }
     }
 
     /** FR-12 comparison on one test set version; {@code note} is "Chưa đủ baseline" until RF + 3 baselines exist. */

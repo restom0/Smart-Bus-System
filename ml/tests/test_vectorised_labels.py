@@ -9,7 +9,7 @@ import pandas as pd
 
 from smartbus_ml import synth
 from smartbus_ml.config import DEFAULTS
-from smartbus_ml.features import FEATURES, LABEL, OBSERVED_AT, TRIP_ID
+from smartbus_ml.features import FEATURES, LABEL, LABEL_AVAILABLE_AT, OBSERVED_AT, TRIP_ID
 from smartbus_ml.gps import clean, normalise
 from smartbus_ml.labels import _speeds, arrival_times, build_samples
 from smartbus_ml.transit import load_network
@@ -74,6 +74,9 @@ def test_vectorised_labels_match_the_loop():
     actual = build_samples(trips, network, cfg, Counter())
 
     assert len(actual) == len(expected) > 1000
+    ends = trips.groupby(TRIP_ID).ts.max()
+    assert (actual[LABEL_AVAILABLE_AT] == actual[TRIP_ID].map(ends)).all()
+    assert LABEL_AVAILABLE_AT not in FEATURES
     assert actual[[TRIP_ID, OBSERVED_AT]].equals(expected[[TRIP_ID, OBSERVED_AT]])
     for column in ("route_id", "direction", "stops_remaining", "hour", "weekday", "minute_of_day"):
         assert (actual[column].to_numpy() == expected[column].to_numpy()).all(), column

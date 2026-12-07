@@ -16,8 +16,12 @@ import org.springframework.web.bind.annotation.RestController;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.AdminRouteDetail;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.AdminRouteRow;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.AdminStationRow;
+import vn.hcmut.smartbus.transit.AdminTransitDtos.DirectionSchedulesForm;
+import vn.hcmut.smartbus.transit.AdminTransitDtos.DirectionStopsForm;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.RouteForm;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.SavedId;
+import vn.hcmut.smartbus.transit.AdminTransitDtos.ScheduleGenerateRequest;
+import vn.hcmut.smartbus.transit.AdminTransitDtos.ScheduleGenerateResponse;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.StationForm;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.StationReferences;
 
@@ -66,9 +70,35 @@ public class AdminTransitController {
         return new SavedId(routeId);
     }
 
+    @PutMapping("/routes/{routeId}/stops/{direction}")
+    public SavedId updateRouteStops(@PathVariable long routeId, @PathVariable int direction,
+            @RequestBody DirectionStopsForm form) {
+        admin.updateRouteStops(routeId, direction, form.stops());
+        return new SavedId(routeId);
+    }
+
+    @PutMapping("/routes/{routeId}/schedules/{direction}")
+    public SavedId updateRouteSchedules(@PathVariable long routeId, @PathVariable int direction,
+            @RequestBody DirectionSchedulesForm form) {
+        admin.updateRouteSchedules(routeId, direction, form.departures());
+        return new SavedId(routeId);
+    }
+
+    @PostMapping("/routes/{routeId}/schedules/generate")
+    public ScheduleGenerateResponse generateSchedules(@PathVariable long routeId,
+            @RequestBody ScheduleGenerateRequest request) {
+        return new ScheduleGenerateResponse(
+                admin.generateSchedules(request.firstTime(), request.lastTime(), request.headwayMinutes()));
+    }
+
     @GetMapping("/stations")
     public List<AdminStationRow> stations(@RequestParam(defaultValue = "") String q) {
         return admin.listStations(q);
+    }
+
+    @GetMapping("/stations/{stationId}")
+    public AdminStationRow station(@PathVariable long stationId) {
+        return admin.stationForEdit(stationId);
     }
 
     @PostMapping("/stations")

@@ -55,4 +55,8 @@ public class Vehicle {
     public RecordStatus getStatus() {
         return status;
     }
+
+    public boolean isActive() {
+        return status == RecordStatus.ACTIVE;
+    }
 }

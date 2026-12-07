@@ -2,8 +2,8 @@ import { useDeferredValue, useEffect, useRef, useState, type ChangeEvent, type F
 import { Link, useNavigate, useParams } from "react-router";
 
 import { Icon } from "../../components/Icon";
-import { Alert, ErrorAlert, Spinner } from "../../components/ui";
-import { useAdminRoute, useAdminStations, useSaveRoute } from "../../lib/adminQueries";
+import { Alert, Dialog, ErrorAlert, Spinner, usePageTitle } from "../../components/ui";
+import { useAdminRoute, useAdminStations, useSaveRoute, useSetRouteStatus } from "../../lib/adminQueries";
 import { ApiError } from "../../lib/api";
 import type { AdminRouteDetail, AdminStop } from "../../lib/types";
 import css from "../console.module.css";
@@ -57,8 +57,22 @@ export function RouteEditorPage() {
 }
 
 function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRouteDetail | null }) {
+  usePageTitle(initial ? `Sửa tuyến ${initial.code}` : "Thêm tuyến");
   const navigate = useNavigate();
   const save = useSaveRoute(routeId);
+  const setRouteStatus = useSetRouteStatus();
+  const [confirmDeactivate, setConfirmDeactivate] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
   const [fields, setFields] = useState({
     code: initial?.code ?? "",
     name: initial?.name ?? "",
@@ -78,9 +92,11 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
   });
   const [direction, setDirection] = useState<Dir>("outbound");
   const [submittedOrder, setSubmittedOrder] = useState<Record<Dir, number[]>>({ outbound: [], inbound: [] });
+  const [localPriceError, setLocalPriceError] = useState<string | null>(null);
 
   const issues = save.error instanceof ApiError ? save.error.errors : [];
-  const fieldIssue = (field: string) => issues.find((issue) => issue.field === field)?.message;
+  const fieldIssue = (field: string) =>
+    (field === "ticketPrice" && localPriceError) ? localPriceError : issues.find((issue) => issue.field === field)?.message;
   const rowIssues = (dir: Dir, key: number, part?: "seq" | "stationId") => {
     const index = submittedOrder[dir].indexOf(key);
     if (index < 0) return [];
@@ -92,9 +108,14 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
   const directionIssueCount = (dir: Dir) =>
     issues.filter((issue) => new RegExp(`^${dir}(\\[|$)|^${dir}Departures$`).test(issue.field ?? "")).length;
 
-  const setField = (key: keyof typeof fields) => (event: ChangeEvent<HTMLInputElement>) =>
+  const setField = (key: keyof typeof fields) => (event: ChangeEvent<HTMLInputElement>) => {
+    setDirty(true);
     setFields({ ...fields, [key]: event.target.value });
-  const updateRows = (dir: Dir, rows: StopRow[]) => setStops({ ...stops, [dir]: rows });
+  };
+  const updateRows = (dir: Dir, nextRows: StopRow[]) => {
+    setDirty(true);
+    setStops({ ...stops, [dir]: nextRows });
+  };
   const rows = stops[direction];
 
   const addStop = () => {
@@ -110,6 +131,11 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
     setSubmittedOrder({ outbound: validationOrder(stops.outbound), inbound: validationOrder(stops.inbound) });
     const refs = (list: StopRow[]) => list.map((row) => ({ seq: parseSeq(row.seq), stationId: row.station?.stationId ?? null }));
     const price = fields.ticketPrice.trim();
+    if (price !== "" && (!/^\d+$/.test(price) || !Number.isFinite(Number(price)))) {
+      setLocalPriceError("Giá vé phải là số nguyên không âm (ví dụ 7000)");
+      return;
+    }
+    setLocalPriceError(null);
     save.mutate(
       {
         code: fields.code,
@@ -124,7 +150,7 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
         outboundDepartures: parseTimes(departures.outbound),
         inboundDepartures: parseTimes(departures.inbound),
       },
-      { onSuccess: () => navigate("/admin/data", { state: { saved: fields.code.trim() } }) },
+      { onSuccess: () => { setDirty(false); navigate("/admin/data", { state: { saved: fields.code.trim() } }); } },
     );
   };
 
@@ -186,7 +212,7 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
                 })}
               </div>
             </div>
-            {direction === "outbound" && fieldIssue("outbound") && <span className="field-error">{fieldIssue("outbound")}</span>}
+            {fieldIssue(direction) && <span className="field-error">{fieldIssue(direction)}</span>}
             {rows.length > 0 ? (
               <>
                 <div className={styles.stopHead} aria-hidden="true"><span>Thứ tự</span><span>Trạm</span><span /></div>
@@ -243,6 +269,48 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
           </button>
         </div>
       </form>
+
+      {initial && (
+        <section className="card" style={{ borderColor: "var(--danger)" }}>
+          <h2 className={css.cardTitle} style={{ color: "var(--danger)" }}>Vùng nguy hiểm</h2>
+          <p className={css.small}>
+            {initial.status === "ACTIVE"
+              ? `Tuyến ${initial.code} đang có ${initial.outbound.length} trạm lượt đi, ${initial.inbound.length} trạm lượt về và ${initial.outboundDepartures.length + initial.inboundDepartures.length} khung giờ xuất bến.`
+              : `Tuyến ${initial.code} hiện đang ngừng sử dụng.`}
+          </p>
+          <ErrorAlert error={setRouteStatus.error} />
+          <div>
+            {initial.status === "ACTIVE" ? (
+              <button type="button" className="btn btn-danger" onClick={() => setConfirmDeactivate(true)}>
+                Ngừng sử dụng tuyến
+              </button>
+            ) : (
+              <button type="button" className="btn btn-secondary" disabled={setRouteStatus.isPending}
+                onClick={() => setRouteStatus.mutate({ id: initial.id, active: true }, { onSuccess: () => navigate("/admin/data") })}>
+                Dùng lại tuyến
+              </button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {initial && confirmDeactivate && (
+        <Dialog danger title={`Ngừng sử dụng tuyến ${initial.code}?`} subtitle={initial.name}
+          onClose={() => setConfirmDeactivate(false)}>
+          <p style={{ fontSize: 14 }}>
+            Tuyến sẽ không còn hiển thị với hành khách ({initial.outbound.length} trạm lượt đi, {initial.inbound.length} trạm lượt về, {initial.outboundDepartures.length + initial.inboundDepartures.length} khung giờ). Bản ghi vẫn được giữ trong cơ sở dữ liệu.
+          </p>
+          <div className={css.footerActions}>
+            <button type="button" className="btn btn-secondary" onClick={() => setConfirmDeactivate(false)}>Hủy</button>
+            <button type="button" className="btn btn-danger" disabled={setRouteStatus.isPending}
+              onClick={() => setRouteStatus.mutate({ id: initial.id, active: false }, {
+                onSuccess: () => { setConfirmDeactivate(false); navigate("/admin/data"); },
+              })}>
+              Xác nhận ngừng sử dụng
+            </button>
+          </div>
+        </Dialog>
+      )}
     </>
   );
 }
@@ -284,6 +352,9 @@ function StationPicker({ label, value, invalid, onChange }: {
         onChange={(event) => setQuery(event.target.value)}
         onKeyDown={(event) => event.key === "Escape" && setOpen(false)} />
       <ul className={styles.options}>
+        {stations.error ? (
+          <li style={{ padding: 8 }}><ErrorAlert error={stations.error} onRetry={() => void stations.refetch()} /></li>
+        ) : null}
         {stations.isPending && <li className={styles.optionMeta} style={{ padding: 8 }}>Đang tìm…</li>}
         {stations.data?.length === 0 && <li className={styles.optionMeta} style={{ padding: 8 }}>Không tìm thấy trạm</li>}
         {stations.data?.slice(0, 30).map((station) => (

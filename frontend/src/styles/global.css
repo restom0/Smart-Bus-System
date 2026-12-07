@@ -7,7 +7,7 @@
   --accent-soft: #fdf0dc;
   --ink: #0f1e2e;
   --muted: #4e5d6c;
-  --subtle: #6b7785;
+  --subtle: #5b6673;
   --line: #d8dee5;
   --line-soft: #e6eaee;
   --row-line: #eef1f4;
@@ -54,8 +54,8 @@ body {
   background: var(--ground);
   color: var(--ink);
   font-family: var(--font);
-  font-size: 15px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   scrollbar-width: thin;
 }
@@ -112,6 +112,25 @@ textarea {
   border: 0;
 }
 
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 2000;
+  padding: 10px 16px;
+  border-radius: var(--radius-control);
+  background: var(--primary);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 12px;
+  color: #fff;
+}
+
 /* Typography */
 .page-title {
   font-size: 28px;
@@ -120,7 +139,8 @@ textarea {
 }
 
 .section-title {
-  font-size: 17px;
+  font-size: 18px;
+  line-height: 26px;
   font-weight: 600;
 }
 
@@ -189,9 +209,16 @@ textarea {
 }
 
 .btn-sm {
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .btn-sm {
+    min-height: 44px;
+    font-size: 14px;
+  }
 }
 
 .btn-block {
@@ -271,14 +298,14 @@ textarea {
   color: #fff;
   font-family: var(--mono);
   font-weight: 600;
-  font-size: 15px;
+  font-size: 16px;
   flex-shrink: 0;
 }
 
 .route-badge.sm {
   min-width: 36px;
   height: 26px;
-  font-size: 13px;
+  font-size: 12px;
   border-radius: 7px;
 }
 
@@ -336,7 +363,7 @@ textarea {
 }
 
 .stat-label {
-  font-size: 13px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -351,7 +378,7 @@ textarea {
 
 .alert strong {
   display: block;
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .alert-ok {
@@ -411,7 +438,7 @@ textarea {
 }
 
 .field-error {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--danger);
 }
@@ -433,7 +460,7 @@ textarea {
   border: none;
   outline: none;
   background: transparent;
-  font-size: 15px;
+  font-size: 14px;
 }
 
 /* Tables become cards in narrow containers (Figma: tables from 900px, cards below). */
@@ -458,7 +485,7 @@ textarea {
   text-align: left;
   background: var(--surface-alt);
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   padding: 14px 16px;
   border-bottom: 1px solid var(--line-soft);
@@ -582,7 +609,7 @@ textarea {
 
 .minutes b {
   font-family: var(--mono);
-  font-size: 22px;
+  font-size: 24px;
 }
 
 .chip {
@@ -607,7 +634,7 @@ textarea {
   border-radius: 8px;
   background: var(--ground);
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -678,16 +705,23 @@ textarea {
 }
 
 .info-button {
-  width: 36px;
-  height: 36px;
+  width: 40px;
+  height: 40px;
   border-radius: 50%;
   border: 1px solid #9fb7ce;
   background: var(--primary-soft);
   color: var(--primary-strong);
   font-family: var(--mono);
   font-weight: 600;
-  font-size: 15px;
+  font-size: 14px;
   cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .info-button {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .dropzone {
@@ -727,4 +761,117 @@ textarea {
 .check-list li.is-bad {
   color: var(--danger);
   font-weight: 600;
+}
+
+/* Live indicator dot (Figma P1-6) */
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+.live-dot.is-stale {
+  background: var(--warning);
+}
+
+/* Metric deltas (Figma P1-3) */
+.delta-good {
+  color: var(--success);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.delta-bad {
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* Horizontal MAE bar chart (Figma P2-3) */
+.bar-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 200px) minmax(0, 1fr) 88px;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+}
+
+.bar-track {
+  height: 22px;
+  border-radius: 6px;
+  background: var(--ground);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: 6px;
+  background: #9fb7ce;
+  min-width: 4px;
+}
+
+.bar-fill-primary {
+  background: var(--primary);
+}
+
+/* Progress bar for evaluation jobs and uploads (A4/A5) */
+.progress-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ground);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--primary);
+  transition: width 240ms ease;
+}
+
+/* Skeleton placeholder shimmer (A0; disabled under prefers-reduced-motion) */
+@keyframes skeleton-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.skeleton-line {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--ground) 25%, var(--line-soft) 50%, var(--ground) 75%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@media (max-width: 600px) {
+  .bar-row {
+    grid-template-columns: minmax(0, 1fr) 76px;
+    gap: 6px 10px;
+  }
+
+  .bar-label {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Accessibility: respect reduced motion preference (Figma A0) */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

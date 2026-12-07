@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import vn.hcmut.smartbus.common.ApiException;
 import vn.hcmut.smartbus.config.AppProperties;
+import vn.hcmut.smartbus.transit.Direction;
 import vn.hcmut.smartbus.transit.RouteGeometryService;
 import vn.hcmut.smartbus.transit.RouteGeometryService.StopOnShape;
 import vn.hcmut.smartbus.transit.TransitQueryService;
@@ -53,12 +54,22 @@ public class VehicleController {
                 || !MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), apiKey.getBytes(StandardCharsets.UTF_8))) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_API_KEY", "API key không hợp lệ", List.of());
         }
-        return ingest.ingest(request.waypoints() == null ? List.of() : request.waypoints());
+        List<PositionIngestService.Waypoint> waypoints = request == null || request.waypoints() == null
+                ? List.of()
+                : request.waypoints();
+        if (waypoints.size() > 5_000) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "BATCH_TOO_LARGE",
+                    "Tối đa 5000 bản ghi GPS mỗi lần gửi", List.of());
+        }
+        return ingest.ingest(waypoints);
     }
 
     /** FR-04: vehicles currently running on a direction of the route. */
     @GetMapping("/routes/{routeId}/vehicles")
     public List<LiveVehicle> vehiclesOnRoute(@PathVariable long routeId, @RequestParam int direction) {
+        if (direction != Direction.OUTBOUND && direction != Direction.INBOUND) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "BAD_REQUEST", "Chiều tuyến phải là 0 hoặc 1", List.of());
+        }
         transit.activeRoute(routeId);
         Instant now = clock.instant();
         Duration staleAfter = properties.positions().staleAfter();

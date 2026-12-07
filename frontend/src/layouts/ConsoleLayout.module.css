@@ -26,7 +26,7 @@
   padding: 4px 3px 20px;
   color: #fff;
   font-weight: 700;
-  font-size: 17px;
+  font-size: 18px;
   white-space: nowrap;
   text-decoration: none;
 }
@@ -50,8 +50,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 44px;
-  padding: 0 12px;
+  min-height: 44px;
+  padding: 6px 12px;
   flex-shrink: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -75,7 +75,7 @@
 }
 
 .itemLocked {
-  color: var(--subtle);
+  color: var(--sidebar-muted);
 }
 
 .spacer {
@@ -165,7 +165,8 @@
     bottom: 0;
     z-index: 900;
     display: flex;
-    height: 68px;
+    min-height: 68px;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     background: var(--sidebar);
     box-shadow: 0 -4px 16px rgba(15, 30, 46, 0.18);
   }
@@ -180,7 +181,7 @@
     gap: 4px;
     color: var(--sidebar-muted);
     text-decoration: none;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     white-space: nowrap;
     border: none;

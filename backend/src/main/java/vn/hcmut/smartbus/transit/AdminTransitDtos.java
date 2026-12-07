@@ -46,6 +46,18 @@ public final class AdminTransitDtos {
     public record StationReferences(long stationId, String name, List<RouteRef> routes) {
     }
 
+    public record DirectionStopsForm(List<StopRef> stops) {
+    }
+
+    public record DirectionSchedulesForm(List<String> departures) {
+    }
+
+    public record ScheduleGenerateRequest(String firstTime, String lastTime, Integer headwayMinutes) {
+    }
+
+    public record ScheduleGenerateResponse(List<String> departures) {
+    }
+
     public record SavedId(long id) {
     }
 }

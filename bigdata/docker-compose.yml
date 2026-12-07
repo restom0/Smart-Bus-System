@@ -1,8 +1,8 @@
 # Big data services, included by ../docker-compose.yml and started only with the "bigdata" profile.
-#   docker compose --profile bigdata up -d --build             HDFS, Kafka, Spark, Jupyter, sensor, streaming job
-#   docker compose --profile bigdata run --rm spark-batch      Kaggle archive -> HDFS -> sensor profile, models
-# Paths are relative to this file. Web UIs: HDFS :9870, Spark :8090, streaming job :4040, Kafka UI :8085,
-# Jupyter :8888 (token JUPYTER_TOKEN, default smartbus).
+#   docker compose --profile bigdata up -d --build                  HDFS, Kafka, Spark, Jupyter, sensor, streaming job
+#   docker compose --profile bigdata-jobs run --rm spark-batch      Kaggle archive -> HDFS -> sensor profile, models
+# Paths are relative to this file. Web UIs (bound to 127.0.0.1): HDFS :9870, Spark :8090, streaming job :4040,
+# Kafka UI :8085, Jupyter :8888 (set JUPYTER_TOKEN in .env).
 
 x-spark: &spark
   image: ${SPARK_IMAGE:-smart-bus-spark:local}
@@ -16,8 +16,9 @@ x-spark: &spark
     STREAM_CHECKPOINT: hdfs://namenode:9000/smartbus/checkpoints
     KAFKA_BOOTSTRAP: kafka:9092
     REDIS_URL: redis://redis:6379
-    # the stream serves the model the Admin activated in the web app
-    SMARTBUS_DB_DSN: postgresql://smartbus:${DB_PASSWORD:-smartbus}@postgres:5432/smartbus
+    # the stream serves the model the Admin activated in the web app (PGPASSWORD avoids URI-encoding issues)
+    SMARTBUS_DB_DSN: postgresql://smartbus@postgres:5432/smartbus
+    PGPASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
   volumes: &spark-volumes
     - ../archive:/opt/smartbus/archive:ro      # Kaggle JSON + vehicle_route_mapping.csv, read in place
     - ./out:/opt/smartbus/bigdata/out          # packages, test set, reports, sensor_profile.json
@@ -31,7 +32,7 @@ services:
       CLUSTER_NAME: smartbus
     env_file: hadoop.env
     ports:
-      - "9870:9870"
+      - "127.0.0.1:9870:9870"
     volumes:
       - hdfs-name:/hadoop/dfs/name
     healthcheck:
@@ -73,7 +74,7 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
       KAFKA_LOG_RETENTION_HOURS: 24
     ports:
-      - "9094:9094"                              # producers on the host: --kafka localhost:9094
+      - "127.0.0.1:9094:9094"                    # producers on the host: --kafka localhost:9094
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 > /dev/null 2>&1"]
       interval: 10s
@@ -89,7 +90,7 @@ services:
     entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
-        for topic in bus.gps.raw:6 bus.gps.matched:6 bus.eta.predictions:6 bus.route.stats:3; do
+        for topic in bus.gps.raw:6 bus.gps.matched:6 bus.eta.predictions:6 bus.route.stats:3 bus.gps.dlq:3; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
             --topic "$${topic%%:*}" --partitions "$${topic##*:}" --replication-factor 1 \
             --config retention.ms=86400000
@@ -103,7 +104,7 @@ services:
       KAFKA_CLUSTERS_0_NAME: smartbus
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
     ports:
-      - "8085:8080"
+      - "127.0.0.1:8085:8080"
     depends_on:
       kafka:
         condition: service_healthy
@@ -114,7 +115,7 @@ services:
     command: ["spark-class", "org.apache.spark.deploy.master.Master",
               "--host", "spark-master", "--port", "7077", "--webui-port", "8080"]
     ports:
-      - "8090:8080"
+      - "127.0.0.1:8090:8080"
 
   spark-worker:
     <<: *spark
@@ -122,15 +123,15 @@ services:
     command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
               "--cores", "${SPARK_WORKER_CORES:-6}", "--memory", "${SPARK_WORKER_MEMORY:-6g}", "--webui-port", "8081"]
     ports:
-      - "8091:8081"
+      - "127.0.0.1:8091:8081"
     depends_on:
       - spark-master
       - datanode
 
   # The CLI as a one-off container (never started by "up"):
-  #   docker compose --profile bigdata run --rm spark-batch                          every batch step
-  #   docker compose --profile bigdata run --rm spark-batch batch --steps trips,samples
-  #   docker compose --profile bigdata run --rm spark-batch sensor --dry-run --duration 30
+  #   docker compose --profile bigdata-jobs run --rm spark-batch                          every batch step
+  #   docker compose --profile bigdata-jobs run --rm spark-batch batch --steps trips,samples
+  #   docker compose --profile bigdata-jobs run --rm spark-batch sensor --dry-run --duration 30
   spark-batch:
     <<: *spark
     profiles: ["bigdata-jobs"]
@@ -144,7 +145,7 @@ services:
     <<: *spark
     command: ["python", "-m", "smartbus_bigdata", "stream"]
     ports:
-      - "4040:4040"                              # Spark UI of the streaming job (Structured Streaming tab)
+      - "127.0.0.1:4040:4040"                    # Spark UI of the streaming job (Structured Streaming tab)
     depends_on:                                  # redis and postgres come from ../docker-compose.yml
       kafka-init:
         condition: service_completed_successfully
@@ -162,10 +163,11 @@ services:
 
   jupyter:
     <<: *spark
-    command: ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser", "--allow-root",
-              "--IdentityProvider.token=${JUPYTER_TOKEN:-smartbus}", "--ServerApp.root_dir=/opt/smartbus/bigdata/notebooks"]
+    command: ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser",
+              "--IdentityProvider.token=${JUPYTER_TOKEN:?set JUPYTER_TOKEN in .env}",
+              "--ServerApp.root_dir=/opt/smartbus/bigdata/notebooks"]
     ports:
-      - "8888:8888"
+      - "127.0.0.1:8888:8888"
     volumes:
       - ../archive:/opt/smartbus/archive:ro
       - ./out:/opt/smartbus/bigdata/out

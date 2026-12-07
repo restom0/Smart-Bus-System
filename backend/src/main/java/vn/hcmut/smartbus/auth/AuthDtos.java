@@ -3,6 +3,7 @@ package vn.hcmut.smartbus.auth;
 import java.time.Instant;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public final class AuthDtos {
 
@@ -10,8 +11,8 @@ public final class AuthDtos {
     }
 
     public record LoginRequest(
-            @NotBlank(message = "Nhập tên đăng nhập") String username,
-            @NotBlank(message = "Nhập mật khẩu") String password) {
+            @NotBlank(message = "Nhập tên đăng nhập") @Size(max = 128, message = "Tên đăng nhập tối đa 128 ký tự") String username,
+            @NotBlank(message = "Nhập mật khẩu") @Size(max = 128, message = "Mật khẩu tối đa 128 ký tự") String password) {
     }
 
     public record TokenResponse(String accessToken, Instant expiresAt, CurrentUser user) {

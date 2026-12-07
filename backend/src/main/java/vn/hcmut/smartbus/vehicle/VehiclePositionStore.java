@@ -10,5 +10,7 @@ public interface VehiclePositionStore {
 
     Optional<VehiclePosition> find(String plate);
 
+    List<VehiclePosition> findAll();
+
     List<VehiclePosition> findOnRoute(long routeId, int direction);
 }

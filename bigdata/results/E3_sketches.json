@@ -1,0 +1,46 @@
+{
+  "experiment": "E3_sketches",
+  "events": 21072,
+  "cardinality": {
+    "exact_vehicles": 400,
+    "hyperloglog_est": 404.3,
+    "hyperloglog_rel_err_pct": 1.08,
+    "hyperloglog_bytes": 4096,
+    "flajolet_martin_est": 489.2,
+    "flajolet_martin_rel_err_pct": 22.31
+  },
+  "dedup": {
+    "exact_duplicates": 1511,
+    "rotating_bloom_duplicates": 1539,
+    "rotating_bloom_bytes": 41356,
+    "bloom_bytes": 25248
+  },
+  "frequency": {
+    "cms_max_abs_err": 0,
+    "cms_bytes": 21760,
+    "heavy_hitters_top3": [
+      [
+        "route:150",
+        263
+      ],
+      [
+        "route:8",
+        260
+      ],
+      [
+        "route:156",
+        259
+      ]
+    ]
+  },
+  "windows_4096": {
+    "exact_slow_count": 404,
+    "dgim_estimate": 461.0,
+    "dgim_buckets": 13,
+    "exp_histogram_estimate": 429.0
+  },
+  "sampling": {
+    "reservoir_size": 500,
+    "key_based_kept_share": 0.2969
+  }
+}

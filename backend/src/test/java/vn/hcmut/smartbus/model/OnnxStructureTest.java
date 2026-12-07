@@ -33,12 +33,15 @@ class OnnxStructureTest {
 
     @Test
     void eachAlgorithmAcceptsOnlyItsOwnStructure() throws IOException {
+        java.util.Set<ModelAlgorithm> linearHeads = java.util.EnumSet.of(
+                ModelAlgorithm.LINEAR_REGRESSION, ModelAlgorithm.RIDGE, ModelAlgorithm.ELASTIC_NET);
         for (ModelAlgorithm algorithm : ModelAlgorithm.values()) {
             for (Map.Entry<ModelAlgorithm, String> fixture : FIXTURES.entrySet()) {
-                boolean own = fixture.getKey() == algorithm;
+                boolean expected = fixture.getKey() == algorithm
+                        || (fixture.getKey() == ModelAlgorithm.LINEAR_REGRESSION && linearHeads.contains(algorithm));
                 assertThat(algorithm.structureProblem(OnnxStructure.parse(onnx(fixture.getValue()))).isEmpty())
                         .as("%s on %s", algorithm, fixture.getValue())
-                        .isEqualTo(own);
+                        .isEqualTo(expected);
             }
         }
     }
@@ -48,7 +51,8 @@ class OnnxStructureTest {
         assertThat(ModelAlgorithm.of("RandomForestRegressor")).contains(ModelAlgorithm.RANDOM_FOREST);
         assertThat(ModelAlgorithm.of("random_forest_regressor")).contains(ModelAlgorithm.RANDOM_FOREST);
         assertThat(ModelAlgorithm.of("Linear Regression")).contains(ModelAlgorithm.LINEAR_REGRESSION);
-        assertThat(ModelAlgorithm.of("GradientBoostingRegressor")).isEmpty();
+        assertThat(ModelAlgorithm.of("GradientBoostingRegressor")).contains(ModelAlgorithm.GRADIENT_BOOSTING);
+        assertThat(ModelAlgorithm.of("CatBoostRegressor")).isEmpty();
         assertThat(ModelAlgorithm.of(null)).isEmpty();
     }
 

@@ -34,11 +34,17 @@ ENV SPARK_HOME=/usr/local/lib/python3.12/site-packages/pyspark \
 ENV PATH="${SPARK_HOME}/bin:${PATH}"
 
 COPY backend/src/main/resources/db/seed backend/src/main/resources/db/seed
+COPY data/seed-mcpt/*.csv.gz data/seed-mcpt/
 COPY ml/config.yaml ml/config.yaml
 COPY ml/smartbus_ml ml/smartbus_ml
 COPY bigdata/config.yaml bigdata/sensor_profile.sample.json bigdata/
 COPY bigdata/smartbus_bigdata bigdata/smartbus_bigdata
 
+RUN useradd --system --uid 10001 --create-home --home-dir /home/smartbus smartbus \
+ && mkdir -p /opt/smartbus/bigdata/out /opt/smartbus/bigdata/notebooks \
+ && chown -R smartbus:smartbus /opt/smartbus
+
+USER smartbus
 WORKDIR /opt/smartbus/bigdata
 ENTRYPOINT ["tini", "--"]
 CMD ["python", "-m", "smartbus_bigdata", "--help"]

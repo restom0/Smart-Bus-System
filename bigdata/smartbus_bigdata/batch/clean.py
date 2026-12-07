@@ -46,7 +46,8 @@ def spike_flag(max_kmh: float = MAX_JUMP_KMH):
     from pyspark.sql import Window
     from pyspark.sql import functions as F
 
-    order = Window.partitionBy("vehicle", "date").orderBy("ts")
+    # P2-4: partition by vehicle only (not date) so midnight-crossing GPS spikes are caught consistently with ml/gps.py.
+    order = Window.partitionBy("vehicle").orderBy("ts")
     lat, lng, ts = F.col("lat"), F.col("lng"), F.col("ts")
     prev_lat, prev_lng, prev_ts = F.lag(lat).over(order), F.lag(lng).over(order), F.lag(ts).over(order)
     next_lat, next_lng, next_ts = F.lead(lat).over(order), F.lead(lng).over(order), F.lead(ts).over(order)
@@ -97,14 +98,17 @@ def run(spark, settings: Settings) -> dict:
                .withColumn("_spike", spike_flag()))
 
     routable = sorted({route_id for route_id, _ in network(str(settings.seed_dir)).directions})
+    norm_plate = lambda col: F.regexp_replace(F.upper(F.trim(col)), r"[^A-Z0-9]", "")  # noqa: E731
     mapping = (spark.read.option("header", "true").csv(settings.uri(str(settings.mapping_path)))
-               .select(F.trim("vehicle").alias("vehicle"), F.col("route_id").try_cast("long").alias("route_id"))
-               .where(F.col("vehicle").isNotNull() & F.col("route_id").isNotNull()))
-    mapped = mapping.select("vehicle").distinct().withColumn("_mapped", F.lit(True))
+               .select(norm_plate(F.col("vehicle")).alias("_plate"), F.col("route_id").try_cast("long").alias("route_id"))
+               .where((F.length(F.col("_plate")) > 0) & F.col("route_id").isNotNull()))
+    mapped = mapping.select("_plate").distinct().withColumn("_mapped", F.lit(True))
     candidates = (mapping.where(F.col("route_id").isin(routable))
-                  .groupBy("vehicle").agg(F.sort_array(F.collect_set("route_id")).alias("route_candidates")))
-    labelled = (cleaned.join(F.broadcast(mapped), "vehicle", "left")
-                .join(F.broadcast(candidates), "vehicle", "left")
+                  .groupBy("_plate").agg(F.sort_array(F.collect_set("route_id")).alias("route_candidates")))
+    labelled = (cleaned.withColumn("_plate", norm_plate(F.col("vehicle")))
+                .join(F.broadcast(mapped), "_plate", "left")
+                .join(F.broadcast(candidates), "_plate", "left")
+                .drop("_plate")
                 .persist(StorageLevel.DISK_ONLY))
     kept = ~F.col("_spike")
     counts = labelled.agg(

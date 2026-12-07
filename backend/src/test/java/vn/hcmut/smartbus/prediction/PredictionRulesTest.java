@@ -3,11 +3,13 @@ package vn.hcmut.smartbus.prediction;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import vn.hcmut.smartbus.model.ModelVersion;
 import vn.hcmut.smartbus.prediction.PredictionDtos.StopPrediction;
 import vn.hcmut.smartbus.transit.RouteGeometryService.StopOnShape;
 
@@ -66,5 +68,32 @@ class PredictionRulesTest {
         assertThat(result.get(1).etaAt()).isEqualTo(at("08:07:00"));
         assertThat(result.get(0).etaAt()).isNull();
         assertThat(result.get(2).stationName()).isEqualTo("Trạm C");
+    }
+
+    /** BR-08 & BR-09: Random Forest MINUTES predictions carry ± spread and nearest scheduled stop reference. */
+    @Test
+    void randomForestPopulatesPlusMinusAndScheduledReferenceWhileBaselinesDoNot() {
+        List<StopOnShape> stops = List.of(
+                new StopOnShape(1, 11, "Trạm 1", 10.770, 106.690, 2_000, true),
+                new StopOnShape(2, 21, "Trạm 2", 10.775, 106.695, 4_000, true));
+        ActiveModelProvider.LoadedModel rf = new ActiveModelProvider.LoadedModel(
+                1L, "rf-1", ModelVersion.Family.RANDOM_FOREST, 2.2, null);
+        ActiveModelProvider.LoadedModel lr = new ActiveModelProvider.LoadedModel(
+                2L, "lr-1", ModelVersion.Family.BASELINE, null, null);
+        List<LocalTime> departures = List.of(LocalTime.of(7, 50), LocalTime.of(8, 0), LocalTime.of(8, 15));
+
+        List<StopPrediction> rfStops = ArrivalPredictionService.stopPredictions(
+                stops, new float[] {0.4f, 10f}, at("08:00:00"), at("08:00:00"), 180, rf, departures, 10_000);
+        // Stop 1 is ARRIVING (< 1 min) -> no ± spread per BR-09
+        assertThat(rfStops.get(0).state()).isEqualTo(PredictionRules.State.ARRIVING);
+        assertThat(rfStops.get(0).plusMinusMinutes()).isNull();
+        // Stop 2 is MINUTES on Random Forest -> ± spread >= 1 and scheduledEta populated
+        assertThat(rfStops.get(1).state()).isEqualTo(PredictionRules.State.MINUTES);
+        assertThat(rfStops.get(1).plusMinusMinutes()).isEqualTo(2);
+        assertThat(rfStops.get(1).scheduledEta()).isEqualTo("08:12");
+
+        List<StopPrediction> lrStops = ArrivalPredictionService.stopPredictions(
+                stops, new float[] {0.4f, 10f}, at("08:00:00"), at("08:00:00"), 180, lr, departures, 10_000);
+        assertThat(lrStops.get(1).plusMinusMinutes()).isNull();
     }
 }

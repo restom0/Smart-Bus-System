@@ -2,10 +2,10 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { Dropzone } from "../../components/Dropzone";
-import { Alert, Checks, ErrorAlert, InfoPopover, KeyValues, Spinner } from "../../components/ui";
+import { Alert, Checks, ErrorAlert, InfoPopover, KeyValues, Spinner, usePageTitle } from "../../components/ui";
 import { useModels, useUploadModel } from "../../lib/adminQueries";
 import { algorithmName } from "../../lib/catalog";
-import { bytes, dateTime } from "../../lib/format";
+import { bytes, date, dateTime } from "../../lib/format";
 import { modelState } from "../../lib/labels";
 import css from "../console.module.css";
 
@@ -36,6 +36,7 @@ function writeAttempts(attempts: Attempt[]) {
 
 /** UC-07 / FR-11: upload a model package; valid ones are stored and evaluated automatically (FR-12). */
 export function ModelImportPage() {
+  usePageTitle("Nhập mô hình");
   const upload = useUploadModel();
   const models = useModels();
   const [fileName, setFileName] = useState<string | null>(null);
@@ -100,6 +101,15 @@ export function ModelImportPage() {
                     },
                     { label: "Phiên bản dữ liệu", value: result.model.dataVersion },
                     { label: "Phiên bản pipeline", value: result.model.pipelineVersion },
+                    ...(result.model.trainedAt ? [{ label: "Ngày huấn luyện", value: date(result.model.trainedAt) }] : []),
+                    ...(result.model.hyperparameters && Object.keys(result.model.hyperparameters).length > 0
+                      ? [{
+                        label: "Siêu tham số",
+                        value: Object.entries(result.model.hyperparameters)
+                          .map(([k, v]) => `${k}=${String(v)}`)
+                          .join(", "),
+                      }]
+                      : []),
                   ]} />
                   <Link to="/ds/results" className="btn btn-primary" style={{ alignSelf: "flex-start" }}>Xem kết quả đánh giá</Link>
                 </>
@@ -114,7 +124,7 @@ export function ModelImportPage() {
 
         <section className="card">
           <h2 className={css.cardTitle}>Lần nhập gần đây</h2>
-          <ErrorAlert error={models.error} />
+          <ErrorAlert error={models.error} onRetry={() => void models.refetch()} />
           {recent.length === 0 ? <p className={css.small}>Chưa có lần nhập nào.</p> : (
             <ul className={css.list}>
               {recent.map((item) => (

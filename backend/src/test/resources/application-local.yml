@@ -8,6 +8,8 @@ management:
     redis:
       enabled: false
 smartbus:
+  jwt:
+    secret: local-dev-only-secret-change-me-0123456789
   positions:
     store: memory
   simulator:

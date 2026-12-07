@@ -73,22 +73,31 @@ public class StreamingEtaStore {
             return Optional.empty();
         }
         Map<StopKey, Instant> stops = new HashMap<>();
+        Map<StopKey, Integer> spreads = new HashMap<>();
         for (JsonNode stop : data.path("stops")) {
             JsonNode eta = stop.path("eta_ms");
             if (stop.path("available").asBoolean(false) && eta.isIntegralNumber()) {
-                stops.put(new StopKey(stop.path("seq").asInt(-1), stop.path("station_id").asLong(-1)),
-                        Instant.ofEpochMilli(eta.asLong()));
+                StopKey key = new StopKey(stop.path("seq").asInt(-1), stop.path("station_id").asLong(-1));
+                stops.put(key, Instant.ofEpochMilli(eta.asLong()));
+                JsonNode spread = stop.path("plus_minus_minutes");
+                if (spread.isNumber() && spread.asDouble() >= 1 && spread.asDouble() <= Integer.MAX_VALUE) {
+                    spreads.put(key, spread.asInt());
+                }
             }
         }
-        return Optional.of(new Snapshot(code, Map.copyOf(stops)));
+        return Optional.of(new Snapshot(code, Map.copyOf(stops), Map.copyOf(spreads)));
     }
 
     record StopKey(int seq, long stationId) {
     }
 
-    record Snapshot(String modelCode, Map<StopKey, Instant> stops) {
+    record Snapshot(String modelCode, Map<StopKey, Instant> stops, Map<StopKey, Integer> spreads) {
         Instant eta(int seq, long stationId) {
             return stops.get(new StopKey(seq, stationId));
+        }
+
+        Integer spread(int seq, long stationId) {
+            return spreads.get(new StopKey(seq, stationId));
         }
     }
 }

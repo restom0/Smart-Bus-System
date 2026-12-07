@@ -44,6 +44,7 @@ public class ModelPackageValidator {
     static final String CHECK_TRIPS = "Có danh sách chuyến train/validation";
 
     private static final long MAX_UNCOMPRESSED_BYTES = 300L * 1024 * 1024;
+    private static final int MAX_ZIP_ENTRIES = 16;
     /** Column sizes of model_version (code, data_version, pipeline_version) and model_training_trip.trip_id. */
     private static final int MAX_VERSION = 64;
     private static final int MAX_DATA_VERSION = 128;
@@ -264,18 +265,26 @@ public class ModelPackageValidator {
     private static Map<String, byte[]> unzip(byte[] zip) throws IOException {
         Map<String, byte[]> entries = new HashMap<>();
         long total = 0;
+        int count = 0;
         try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
             ZipEntry entry;
             boolean any = false;
             while ((entry = in.getNextEntry()) != null) {
                 any = true;
+                if (++count > MAX_ZIP_ENTRIES) {
+                    throw new IllegalStateException("too many zip entries");
+                }
                 if (entry.isDirectory()) {
                     continue;
                 }
+                String normalized = entry.getName().replace('\\', '/');
+                String baseName = normalized.substring(normalized.lastIndexOf('/') + 1);
+                if (baseName.isEmpty() || baseName.startsWith("..") || entries.containsKey(baseName)) {
+                    throw new IllegalStateException("invalid or duplicate zip entry: " + entry.getName());
+                }
                 byte[] content = readLimited(in, MAX_UNCOMPRESSED_BYTES - total);
                 total += content.length;
-                String name = entry.getName();
-                entries.put(name.substring(name.lastIndexOf('/') + 1), content);
+                entries.put(baseName, content);
             }
             if (!any) {
                 throw new IOException("empty zip");

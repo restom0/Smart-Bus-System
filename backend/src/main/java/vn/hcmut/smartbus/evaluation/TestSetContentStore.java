@@ -53,8 +53,9 @@ public class TestSetContentStore {
         return jdbc.queryForObject("select content from test_set where id = ?", (rs, row) -> rs.getBytes(1), testSetId);
     }
 
-    /** The partial unique index allows one current row; clear the old one before setting the new one. */
+    /** The partial unique index allows one current row; serialized so concurrent callers never race. */
     public void makeCurrent(long testSetId) {
+        jdbc.queryForObject("select 1 from pg_advisory_xact_lock(hashtext('test_set_current'))", Integer.class);
         jdbc.update("update test_set set is_current = false where is_current and id <> ?", testSetId);
         jdbc.update("update test_set set is_current = true where id = ?", testSetId);
     }

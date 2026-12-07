@@ -19,15 +19,15 @@ flowchart LR
     subgraph speed["Speed layer · streaming"]
         direction TB
         rawTopic[["<img src='https://cdn.simpleicons.org/apachekafka/231F20/FFFFFF' width='32' height='32'/><br/><b>Apache Kafka</b><br/><code>bus.gps.raw</code>"]]
-        streamJob["<img src='https://cdn.simpleicons.org/apachespark' width='32' height='32'/><br/><b>Spark Structured Streaming</b><br/><code>stream/job.py</code><br/><code>archive-gps · predict-eta · route-stats</code><br/><code>matcher.py · predict.py · sinks.py</code>"]
-        etaTopic[["<img src='https://cdn.simpleicons.org/apachekafka/231F20/FFFFFF' width='32' height='32'/><br/><b>Apache Kafka</b><br/><code>bus.eta.predictions</code><br/><code>bus.gps.matched · bus.route.stats</code>"]]
+        streamJob["<img src='https://cdn.simpleicons.org/apachespark' width='32' height='32'/><br/><b>Spark Structured Streaming</b><br/><code>stream/job.py</code><br/><code>archive-gps · dlq-corrupt · predict-eta · route-stats</code><br/><code>matcher.py · predict.py · sinks.py</code>"]
+        etaTopic[["<img src='https://cdn.simpleicons.org/apachekafka/231F20/FFFFFF' width='32' height='32'/><br/><b>Apache Kafka</b><br/><code>bus.eta.predictions · bus.gps.dlq</code><br/><code>bus.gps.matched · bus.route.stats</code>"]]
     end
 
-    subgraph lake["Batch layer · data lake"]
+    subgraph lake["Batch layer · Data Lakehouse & Warehouse"]
         direction TB
-        hdfs[("<img src='https://cdn.simpleicons.org/apachehadoop' width='32' height='32'/><br/><b>HDFS</b><br/><code>bronze/ silver/ gold/ reference/</code><br/><code>stream/ models/ reports/</code>")]
-        batchJobs["<img src='https://cdn.simpleicons.org/apachespark' width='32' height='32'/><br/><b>Spark batch</b><br/><code>batch/ingest → clean → trips</code><br/><code>→ samples → profile → train</code>"]
-        training["<img src='https://cdn.simpleicons.org/scikitlearn' width='32' height='32'/><br/><b>scikit-learn → ONNX</b><br/><code>smartbus_ml.train · export</code><br/>RF · LR · DT · SVR"]
+        hdfs[("<img src='https://cdn.simpleicons.org/apachehadoop' width='32' height='32'/><br/><b>HDFS Lakehouse / Warehouse</b><br/><code>bronze/ silver/ gold/ reference/</code><br/><code>gold/prediction_quality · gold/warehouse/*</code>")]
+        batchJobs["<img src='https://cdn.simpleicons.org/apachespark' width='32' height='32'/><br/><b>Spark batch & Warehouse</b><br/><code>batch/ingest → clean → trips</code><br/><code>→ samples → profile → train → warehouse</code>"]
+        training["<img src='https://cdn.simpleicons.org/scikitlearn' width='32' height='32'/><br/><b>scikit-learn · Spark MLlib · Seasonal → ONNX</b><br/><code>smartbus_ml.train · export</code><br/>RF · LR · DT · SVR · Seasonal"]
         notebook["<img src='https://cdn.simpleicons.org/jupyter' width='32' height='32'/><br/><b>JupyterLab</b><br/><code>notebooks/data_scientist.ipynb</code>"]
     end
 

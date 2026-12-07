@@ -117,7 +117,10 @@ export interface StopPrediction {
   stationName: string;
   state: EstimateState;
   minutes: number | null;
+  plusMinusMinutes?: number | null;
   eta: string | null;
+  scheduledEta?: string | null;
+  externalEta?: string | null;
   message: string | null;
   etaAt: string | null;
 }
@@ -142,6 +145,7 @@ export interface Arrival {
   plate: string;
   state: EstimateState;
   minutes: number | null;
+  plusMinusMinutes?: number | null;
   eta: string | null;
   observedAt: string;
   reason: string | null;
@@ -301,10 +305,24 @@ export interface ModelSummary {
   features: string[];
   dataVersion: string;
   pipelineVersion: string;
+  trainedAt?: string | null;
+  hyperparameters?: Record<string, unknown> | null;
+  fileName?: string | null;
   uploadedBy: string;
   uploadedAt: string;
   active: boolean;
+  activatable?: boolean;
   evaluation: EvaluationSnapshot | null;
+}
+
+export interface ModelDetail {
+  summary: ModelSummary;
+  packageSize: number;
+  tripsSha256: string | null;
+  trainingRows: number | null;
+  libraryVersions: Record<string, string> | null;
+  validationMetrics: Record<string, unknown> | null;
+  evaluations: JobRow[];
 }
 
 export interface Check {
@@ -329,6 +347,7 @@ export interface ActivationRow {
   newCode: string;
   performedBy: string;
   performedAt: string;
+  reason?: string | null;
 }
 
 export interface TestSetSummary {
@@ -365,6 +384,8 @@ export interface JobRow {
   trigger: "MODEL_UPLOADED" | "TEST_SET_CURRENT";
   sampleCount: number | null;
   failedSampleCount: number | null;
+  processedCount?: number | null;
+  totalCount?: number | null;
   mae: number | null;
   rmse: number | null;
   r2: number | null;
@@ -388,6 +409,22 @@ export interface TestSetImportOutcome {
   errors: RecordError[];
 }
 
+export interface BreakdownBucket {
+  segment: string;
+  samples: number;
+  mae: number;
+  rmse: number;
+  meanActual?: number | null;
+  meanPredicted?: number | null;
+}
+
+export interface EvaluationBreakdown {
+  byHourBand: BreakdownBucket[];
+  byRoute: BreakdownBucket[];
+  byHorizon: BreakdownBucket[];
+  routeEquityGap?: number | null;
+}
+
 export interface ComparisonRow {
   modelId: number;
   modelCode: string;
@@ -399,6 +436,7 @@ export interface ComparisonRow {
   sampleCount: number;
   bestMae: boolean;
   finishedAt: string;
+  breakdown?: EvaluationBreakdown | null;
 }
 
 export interface Comparison {
@@ -407,4 +445,36 @@ export interface Comparison {
   baselineCount: number;
   complete: boolean;
   note: string | null;
+}
+
+export interface RouteDriftRow {
+  routeId: number;
+  routeCode: string;
+  maeMin: number;
+  baselineMaeMin: number;
+  maeDriftMin: number;
+  sampleCount: number;
+  driftAlert: boolean;
+  recentMaeSeries: number[];
+}
+
+export interface StreamingHealthSnapshot {
+  generatedAt: string;
+  sourceMode: string;
+  activeVehicles: number;
+  inputRowsPerSec: number;
+  processedRowsPerSec: number;
+  triggerLatencyP50Ms: number;
+  triggerLatencyP95Ms: number;
+  eventSkewP50Sec: number;
+  eventSkewP95Sec: number;
+  watermarkLateDrops: number;
+  dlqCorruptCount: number;
+  duplicateFilteredCount: number;
+  okShare: number;
+  offRouteShare: number;
+  unknownVehicleShare: number;
+  anyDriftAlert: boolean;
+  driftRecommendation: string | null;
+  routeDrift: RouteDriftRow[];
 }

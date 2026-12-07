@@ -9,6 +9,8 @@ from typing import Iterable
 
 from smartbus_ml.transit import normalize_plate
 
+_POOLS: dict[str, object] = {}
+
 VEHICLE_KEY = "smartbus:veh:"
 ROUTE_KEY = "smartbus:route-veh:"
 ETA_KEY = "smartbus:eta:v1:"
@@ -90,7 +92,12 @@ def write_positions(client, rows: Iterable[dict], retention_s: int) -> int:
             "activation_id": row.get("activation_id"),
             "model_code": row.get("model_code"),
             "status": row.get("eta_status", "no_active_model"),
-            "stops": [{field: stop[field] for field in stop_fields} for stop in row.get("stops") or []],
+            "stops": [
+                {field: stop[field] for field in stop_fields}
+                | ({"plus_minus_minutes": stop["plus_minus_minutes"]}
+                   if stop.get("plus_minus_minutes") is not None else {})
+                for stop in row.get("stops") or []
+            ],
         }
         pipe.eval(SAVE_LATEST, 3, VEHICLE_KEY + key, ETA_KEY + key, route_key, key, json.dumps(fields),
                   json.dumps(snapshot, allow_nan=False), retention_s, ROUTE_KEY)
@@ -98,7 +105,7 @@ def write_positions(client, rows: Iterable[dict], retention_s: int) -> int:
 
 
 class RedisPositionWriter:
-    """foreachPartition target on the executors: one Redis connection per partition."""
+    """foreachPartition target on the executors: reuses a bounded per-process Redis connection pool."""
 
     def __init__(self, url: str, retention_s: int):
         self.url = url
@@ -107,8 +114,15 @@ class RedisPositionWriter:
     def __call__(self, rows) -> None:
         import redis
 
-        client = redis.Redis.from_url(self.url, socket_connect_timeout=5, socket_timeout=5)
-        try:
-            write_positions(client, (row.asDict(recursive=True) for row in rows), self.retention_s)
-        finally:
-            client.close()
+        pool = _POOLS.get(self.url)
+        if pool is None:
+            pool = redis.ConnectionPool.from_url(
+                self.url,
+                max_connections=8,
+                socket_timeout=2.0,
+                socket_connect_timeout=2.0,
+                retry_on_timeout=True,
+            )
+            _POOLS[self.url] = pool
+        client = redis.Redis(connection_pool=pool)
+        write_positions(client, (row.asDict(recursive=True) for row in rows), self.retention_s)

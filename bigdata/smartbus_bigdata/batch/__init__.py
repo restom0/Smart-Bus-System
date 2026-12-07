@@ -4,8 +4,9 @@
   clean    bronze/gps   -> silver/gps: valid time and position, de-duplicated, mapped vehicles
   trips    silver/gps   -> gold/trips: map-matched onto a route direction, cut into trips
   samples  gold/trips   -> gold/samples: (observation, stop ahead, minutes to arrival)
-  profile  gold/trips   -> sensor_profile.json for the simulator
-  train    gold/samples -> gold/splits, model packages + test set (out_dir and models/)
+  profile   gold/trips   -> sensor_profile.json for the simulator
+  train     gold/samples -> gold/splits, model packages + test set (out_dir and models/)
+  warehouse gold/trips + stream/predictions -> gold/prediction_quality, gold/warehouse/* marts
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import time
 
 from smartbus_bigdata.config import Settings
 
-STEPS = ["ingest", "clean", "trips", "samples", "profile", "train"]
+STEPS = ["ingest", "clean", "trips", "samples", "profile", "train", "warehouse"]
 
 
 def run(settings: Settings, steps: list[str], tag: str | None = None, include_stream: bool = False,

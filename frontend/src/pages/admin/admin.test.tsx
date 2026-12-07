@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 
 import type { AdminStationRow, ImportDetail, ImportRow, RecordError } from "../../lib/types";
 import { DataPage } from "./DataPage";
 import { ImportsPage } from "./ImportsPage";
+import { StationEditorPage } from "./StationEditorPage";
 
 /** Answers fetch calls by path; an entry with a status of 400 or more is an API error. */
 function serve(routes: Record<string, { status?: number; body: unknown }>) {
@@ -18,7 +19,10 @@ function serve(routes: Record<string, { status?: number; body: unknown }>) {
 }
 
 function renderAt(path: string, routePath: string, element: ReactNode) {
-  const router = createMemoryRouter([{ path: routePath, element }], { initialEntries: [path] });
+  const router = createMemoryRouter([
+    { path: routePath, element },
+    { path: "/admin/stations/new", element: <StationEditorPage /> },
+  ], { initialEntries: [path] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -46,16 +50,15 @@ describe("FR-07: station code", () => {
     renderAt("/admin/data?tab=stations", "/admin/data", <DataPage />);
     expect(await screen.findAllByText("Q6 095")).not.toHaveLength(0);
 
-    fireEvent.click(screen.getByRole("button", { name: "Thêm trạm" }));
-    const dialog = await screen.findByRole("dialog", { name: "Thêm trạm" });
-    const code = within(dialog).getByLabelText("Mã trạm");
+    fireEvent.click(screen.getByRole("link", { name: "Thêm trạm" }));
+    const code = await screen.findByLabelText("Mã trạm");
     fireEvent.change(code, { target: { value: "q6 095" } });
-    fireEvent.change(within(dialog).getByLabelText("Tên trạm"), { target: { value: "Trạm mới" } });
-    fireEvent.change(within(dialog).getByLabelText("Vĩ độ"), { target: { value: "10.75" } });
-    fireEvent.change(within(dialog).getByLabelText("Kinh độ"), { target: { value: "106.65" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Lưu trạm" }));
+    fireEvent.change(screen.getByLabelText("Tên trạm"), { target: { value: "Trạm mới" } });
+    fireEvent.change(screen.getByLabelText("Vĩ độ"), { target: { value: "10.75" } });
+    fireEvent.change(screen.getByLabelText("Kinh độ"), { target: { value: "106.65" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu trạm" }));
 
-    expect(await within(dialog).findByText("Mã trạm \"q6 095\" đã tồn tại")).toBeInTheDocument();
+    expect(await screen.findByText("Mã trạm \"q6 095\" đã tồn tại")).toBeInTheDocument();
     expect(code).toHaveAttribute("aria-invalid", "true");
     expect(code).toHaveValue("q6 095");
     const saved = fetchMock.mock.calls.find(([input]) => String(input) === "/api/v1/admin/stations");

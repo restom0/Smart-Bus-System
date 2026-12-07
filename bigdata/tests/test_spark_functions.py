@@ -70,7 +70,19 @@ class GroupState:
         self.value = None
 
     def setTimeoutDuration(self, ms):
+        if not self.exists:
+            raise RuntimeError("Cannot set timeout duration without any state")
         self.timeout_ms = ms
+
+
+def test_state_function_does_not_set_timeout_when_first_fix_is_rejected(network, mapping_file):
+    update = vehicle_state_fn(str(SEED), str(mapping_file), 1_800_000)
+    unknown_vehicle = "z" * 64
+    fixes = fixes_along(network, 1, 0, 500, 80, 2, vehicle=unknown_vehicle)
+    state = GroupState()
+    out = list(update((unknown_vehicle,), iter([fixes]), state))
+    assert (out[0]["status"] == "unknown_vehicle").all()
+    assert not state.exists and state.timeout_ms is None
 
 
 def test_state_function_keeps_the_last_position(network, mapping_file):

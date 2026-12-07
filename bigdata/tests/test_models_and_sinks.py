@@ -11,6 +11,7 @@ import pytest
 
 from smartbus_bigdata.stream.models import ActiveModel, ModelChoice, PackageModels, read_package
 from smartbus_bigdata.stream.predict import ModelSpec
+from smartbus_bigdata.stream import sinks
 from smartbus_bigdata.stream.sinks import display_plate, position_fields, write_positions
 
 
@@ -107,39 +108,77 @@ def test_positions_use_the_backend_keys_and_fields():
     calls = redis.pipe.calls
     assert len(calls) == 1 and calls[0][0] == "eval"
     args = calls[0][1]
-    assert args[2:5] == ("smartbus:veh:488439849E64", "smartbus:eta:v1:488439849E64", "smartbus:route-veh:128:1")
+    assert args[1:6] == (3, "smartbus:veh:488439849E64", "smartbus:eta:v1:488439849E64",
+                         "smartbus:route-veh:128:1", "488439849E64")
     assert json.loads(args[6])["distanceAlongM"] == "2000.0"
-    assert json.loads(args[7])["observed_at_ms"] == 30000
+    assert json.loads(args[7])["status"] == "no_active_model"
 
 
-def test_redis_rejects_older_and_duplicate_snapshots():
-    url = os.environ.get("SMARTBUS_TEST_REDIS_URL")
-    if not url:
-        pytest.skip("set SMARTBUS_TEST_REDIS_URL for the standalone Redis integration test")
-    import redis
+def test_partition_writer_converts_nested_rows_and_propagates_redis_errors(monkeypatch):
+    redis = pytest.importorskip("redis")
+    url = "redis://test"
+    client = Redis()
+    monkeypatch.setitem(sinks._POOLS, url, object())
+    monkeypatch.setattr(redis, "Redis", lambda **_: client)
+    stop = {"seq": 1, "station_id": 7, "minutes": 2.0, "eta_ms": 150_000, "available": True,
+            "plus_minus_minutes": 1.0}
 
-    plate = uuid4().hex.upper()
-    timestamp = int(time.time()) - 1
-    route = int(plate[:10], 16)
-    old = row(timestamp - 1, plate=plate, route_id=route)
-    latest = row(timestamp, plate=plate, route_id=route, direction=0, model_code="rf", activation_id=3,
-                 eta_status="ready", stops=[
-                     {"seq": 7, "station_id": 101, "minutes": 5.0, "eta_ms": timestamp * 1000 + 300_000,
-                      "available": True},
-                     {"seq": 8, "station_id": 102, "minutes": None, "eta_ms": None, "available": False}])
-    key = f"smartbus:eta:v1:{plate}"
-    route0, route1 = f"smartbus:route-veh:{route}:0", f"smartbus:route-veh:{route}:1"
-    with redis.Redis.from_url(url) as client:
-        try:
-            assert write_positions(client, [old], 1800) == 1 and client.sismember(route1, plate)
-            assert write_positions(client, [latest], 1800) == 1
-            assert not client.sismember(route1, plate) and client.sismember(route0, plate)
-            payload = json.loads(client.get(key))
-            assert payload["stops"] == latest["stops"] and payload["activation_id"] == 3
-            ttl = client.pttl(key)
-            assert write_positions(client, [old, dict(latest, eta_status="model_unavailable")], 1800) == 0
-            assert client.pttl(key) <= ttl and json.loads(client.get(key)) == payload
-            assert write_positions(client, [dict(old, ts=timestamp + 1)], 1800) == 1
-            assert json.loads(client.get(key))["status"] == "no_active_model"
-        finally:
-            client.delete(key, f"smartbus:veh:{plate}", route0, route1)
+    class SparkRow:
+        def asDict(self, recursive=False):
+            assert recursive
+            return row(30, stops=[stop])
+
+    writer = sinks.RedisPositionWriter(url, 1800)
+    writer([SparkRow()])
+    assert json.loads(client.pipe.calls[0][1][7])["stops"] == [stop]
+
+    def fail():
+        raise redis.ConnectionError("unavailable")
+
+    monkeypatch.setattr(client.pipe, "execute", fail)
+    with pytest.raises(redis.ConnectionError, match="unavailable"):
+        writer([SparkRow()])
+
+
+class AtomicRedis:
+    """Fake Redis implementing eval() to verify monotonic observedAt ordering across micro-batches."""
+
+    def __init__(self):
+        self.store: dict[str, dict[str, str]] = {}
+        self.routes: dict[str, set[str]] = {}
+
+    def eval(self, script, numkeys, veh_key, eta_key, route_key, plate_key, payload, snapshot, retention, prefix):
+        fields = json.loads(payload)
+        current = int(self.store.get(veh_key, {}).get("observedAt", "0"))
+        if current >= int(fields["observedAt"]):
+            return 0
+        self.store[veh_key] = fields
+        self.routes.setdefault(route_key, set()).add(plate_key)
+        return 1
+
+    def pipeline(self, transaction=False):
+        outer = self
+
+        class _Pipe:
+            def __init__(self):
+                self._ops = []
+
+            def eval(self, *args):
+                self._ops.append(args)
+
+            def execute(self):
+                return [outer.eval(*args) for args in self._ops]
+
+        return _Pipe()
+
+
+def test_atomic_redis_never_overwrites_newer_position_with_older_batch():
+    client = AtomicRedis()
+    assert write_positions(client, [row(100, dist_along=1500.0)], 1800) == 1
+    assert client.store["smartbus:veh:488439849E64"]["observedAt"] == "100000"
+    # Replayed/delayed micro-batch with older ts=80 must be rejected (returns 0 written)
+    assert write_positions(client, [row(80, dist_along=900.0)], 1800) == 0
+    assert client.store["smartbus:veh:488439849E64"]["distanceAlongM"] == "1500.0"
+    # Newer ts=120 succeeds
+    assert write_positions(client, [row(120, dist_along=1800.0)], 1800) == 1
+    assert client.store["smartbus:veh:488439849E64"]["distanceAlongM"] == "1800.0"

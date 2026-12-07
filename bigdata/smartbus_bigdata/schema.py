@@ -9,11 +9,15 @@ BRONZE_GPS = "bronze/gps"              # every Kaggle fix as read, partitioned b
 SILVER_GPS = "silver/gps"              # valid, de-duplicated fixes of vehicles with a mapped route
 GOLD_TRIPS = "gold/trips"              # fixes map-matched onto a route direction, cut into trips
 GOLD_SAMPLES = "gold/samples"          # labelled (observation, stop ahead) rows: the training table
-GOLD_SPLITS = "gold/splits"            # trip_id -> train / validation / test
+GOLD_SPLITS = "gold/splits"            # trip_id -> train / validation / test / purged
+GOLD_PREDICTION_QUALITY = "gold/prediction_quality"  # streaming ETA joined with actual arrival time (drift)
+WAREHOUSE_DIR = "gold/warehouse"       # analytical marts (mart_route_hourly, mart_prediction_drift)
 REFERENCE = "reference"                # routes, route_stops, stations, vehicle_routes
 STREAM_GPS = "stream/gps"              # raw fixes received on Kafka with ingest_ts and skew_s
+STREAM_DLQ = "stream/dlq"              # malformed JSON or missing-envelope messages routed from bus.gps.raw
 STREAM_PREDICTIONS = "stream/predictions"
 STREAM_ROUTE_STATS = "stream/route_stats"    # event-time windows per route direction
+SCHEMA_VERSION = "1.0"
 MODELS = "models"
 REPORTS = "reports"
 
@@ -22,7 +26,7 @@ TRIPS_DDL = ("vehicle string, ts long, lat double, lng double, speed_kmh double,
              "aircon double, route_id long, direction int, dist_along double, trip_id string, date date")
 SAMPLES_DDL = ("trip_id string, observed_at string, route_id long, direction int, stops_remaining int, "
                "distance_remaining_m double, hour int, weekday int, minute_of_day int, speed_kmh double, "
-               "minutes_to_arrival double, date date")
+               "minutes_to_arrival double, label_available_at double, date date")
 STATE_DDL = ("route_id long, direction int, dist_along double, lat double, lng double, speed_kmh double, "
              "ts long, recent_along array<struct<ts:long,along:double>>")
 MATCHED_DDL = ("vehicle string, plate string, ts long, lat double, lng double, speed_kmh double, heading double, "
@@ -30,8 +34,8 @@ MATCHED_DDL = ("vehicle string, plate string, ts long, lat double, lng double, s
                "skew_s double, source string")
 PREDICTIONS_DDL = ("vehicle string, plate string, ts long, route_id long, direction int, seq int, station_id long, "
                    "station_name string, stops_remaining int, distance_remaining_m double, hour int, weekday int, "
-                   "minute_of_day int, speed_kmh double, minutes double, eta_ms long, available boolean, "
-                   "model_code string, activation_id long")
+                   "minute_of_day int, speed_kmh double, minutes double, plus_minus_minutes double, eta_ms long, "
+                   "available boolean, model_code string, activation_id long")
 
 
 def message_schema():

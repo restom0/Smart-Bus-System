@@ -1,6 +1,7 @@
 package vn.hcmut.smartbus.model;
 
 import java.util.List;
+import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -23,7 +24,12 @@ public record ModelMetadata(
         @JsonProperty("pipeline_version") String pipelineVersion,
         @JsonProperty("model_file") String modelFile,
         @JsonProperty("trips_file") String tripsFile,
-        @JsonProperty("trips_sha256") String tripsSha256) {
+        @JsonProperty("trips_sha256") String tripsSha256,
+        @JsonProperty("trained_at") String trainedAt,
+        @JsonProperty("hyperparameters") Map<String, Object> hyperparameters,
+        @JsonProperty("validation") Map<String, Object> validation,
+        @JsonProperty("train_samples") Integer trainSamples,
+        @JsonProperty("library_versions") Map<String, String> libraryVersions) {
 
     public String modelFileOrDefault() {
         return modelFile == null || modelFile.isBlank() ? "model.onnx" : modelFile;

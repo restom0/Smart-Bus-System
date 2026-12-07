@@ -1,6 +1,9 @@
 package vn.hcmut.smartbus.common;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.Reader;
 import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -31,20 +34,32 @@ public final class CsvTable {
     }
 
     public static CsvTable parse(byte[] content) throws IOException {
-        String text = new String(content, StandardCharsets.UTF_8);
-        if (text.startsWith("﻿")) {
-            text = text.substring(1);
-        }
+        return parseLimited(content, Integer.MAX_VALUE);
+    }
+
+    /** Streams only up to {@code maxRows} data rows so previews do not materialize multi-megabyte tables. */
+    public static CsvTable parsePreview(byte[] content, int maxRows) throws IOException {
+        return parseLimited(content, Math.max(0, maxRows));
+    }
+
+    private static CsvTable parseLimited(byte[] content, int maxRows) throws IOException {
+        int offset = content.length >= 3
+                && (content[0] & 0xFF) == 0xEF && (content[1] & 0xFF) == 0xBB && (content[2] & 0xFF) == 0xBF ? 3 : 0;
         CSVFormat format = CSVFormat.DEFAULT.builder()
                 .setHeader()
                 .setSkipHeaderRecord(true)
                 .setTrim(true)
                 .setIgnoreEmptyLines(true)
                 .get();
-        try (CSVParser parser = CSVParser.parse(new StringReader(text), format)) {
+        try (Reader reader = new InputStreamReader(new ByteArrayInputStream(content, offset, content.length - offset),
+                StandardCharsets.UTF_8);
+                CSVParser parser = format.parse(reader)) {
             List<String> header = parser.getHeaderNames().stream().map(name -> name.trim().toLowerCase()).toList();
             List<String[]> rows = new ArrayList<>();
             for (CSVRecord record : parser) {
+                if (rows.size() >= maxRows) {
+                    break;
+                }
                 String[] values = new String[header.size()];
                 for (int i = 0; i < header.size(); i++) {
                     values[i] = i < record.size() ? record.get(i) : "";

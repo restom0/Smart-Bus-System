@@ -64,13 +64,27 @@
   border-radius: 12px;
   background: var(--surface-alt);
   color: var(--subtle);
-  font-size: 15px;
-  text-decoration: none;
+  font-size: 14px;
 }
 
+.search:focus-within,
 .search:hover {
-  color: var(--muted);
+  color: var(--ink);
   border-color: var(--primary);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.searchInput:focus-visible {
+  box-shadow: none;
 }
 
 .nav {
@@ -86,7 +100,7 @@
   border-radius: 10px;
   color: var(--muted);
   font-weight: 600;
-  font-size: 15px;
+  font-size: 14px;
   text-decoration: none;
 }
 
@@ -131,6 +145,9 @@
   }
 
   .nav {
-    display: none;
+    order: 4;
+    flex-basis: 100%;
+    display: flex;
+    gap: 8px;
   }
 }
