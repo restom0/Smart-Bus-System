@@ -60,6 +60,7 @@ services:
       APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:-}
       APP_SCIENTIST_USERNAME: ${APP_SCIENTIST_USERNAME:-scientist}
       APP_SCIENTIST_PASSWORD: ${APP_SCIENTIST_PASSWORD:-}
+      APP_SEED_MODELS: ${APP_SEED_MODELS:-true}
     expose:
       - "8080"
     healthcheck:

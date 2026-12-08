@@ -37,11 +37,40 @@ export interface TransitMapProps {
   selectedStationId?: number | null;
   onSelectStation?: (id: number) => void;
   onSelectVehicle?: (plate: string) => void;
+  initialCenter?: [number, number];
+  initialZoom?: number;
   label: string;
 }
 
 const HCMC: [number, number] = [10.7769, 106.7009];
+export const DEFAULT_ZOOM = 15;
+export const MIN_ZOOM = 11;
+const MAX_ZOOM = 19;
+export const CLUSTER_BELOW_ZOOM = 15;
+const CLUSTER_MIN_VISIBLE = 40;
+const HCMC_BOUNDS: L.LatLngBoundsExpression = [[10.25, 106.25], [11.25, 107.15]];
 const COLORS = { primary: "#0b5fa5", muted: "#4e5d6c", accent: "#f2a33a", ink: "#0f1e2e" };
+
+export interface MapBoundsBox {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export function filterStationsInBounds(stations: MapStation[], bounds: MapBoundsBox | null): MapStation[] {
+  if (!bounds) return stations;
+  return stations.filter(
+    (s) => s.lat >= bounds.south && s.lat <= bounds.north && s.lng >= bounds.west && s.lng <= bounds.east,
+  );
+}
+
+export function clusterCellDeg(zoom: number): number {
+  if (zoom <= 11) return 0.04;
+  if (zoom === 12) return 0.022;
+  if (zoom === 13) return 0.012;
+  return 0.006;
+}
 
 // Light gray canvas without an API key, close to the map of the design. VITE_MAP_TILE_URL switches provider
 // (for example https://tile.openstreetmap.org/{z}/{x}/{y}.png); the label overlay is then left out.
@@ -62,8 +91,19 @@ export function TransitMapView(props: TransitMapProps) {
   }), []);
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", minHeight: 280 }}>
-      <MapContainer center={HCMC} zoom={13} preferCanvas zoomControl={false} scrollWheelZoom
-        style={{ width: "100%", height: "100%", background: "#e9eef2" }} aria-label={props.label}>
+      <MapContainer
+        center={props.initialCenter ?? HCMC}
+        zoom={props.initialZoom ?? DEFAULT_ZOOM}
+        minZoom={MIN_ZOOM}
+        maxZoom={MAX_ZOOM}
+        maxBounds={HCMC_BOUNDS}
+        maxBoundsViscosity={0.8}
+        preferCanvas
+        zoomControl={false}
+        scrollWheelZoom
+        style={{ width: "100%", height: "100%", background: "#e9eef2" }}
+        aria-label={props.label}
+      >
         <ZoomControl position="topright" />
         <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} maxNativeZoom={CUSTOM_TILES ? 19 : 16} maxZoom={19}
           eventHandlers={tileEvents} />
@@ -132,6 +172,19 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     lookupRef.current = { stations, routeStops, hasPath: Boolean(path?.length) };
   });
 
+  const readViewport = useCallback((): { zoom: number; bounds: MapBoundsBox | null } => {
+    const size = map.getSize();
+    const zoom = map.getZoom();
+    if (size.x <= 0 || size.y <= 0) return { zoom, bounds: null };
+    const b = map.getBounds().pad(0.25);
+    return {
+      zoom,
+      bounds: { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() },
+    };
+  }, [map]);
+
+  const [viewport, setViewport] = useState(() => readViewport());
+
   // Leaflet measures its container once. Follow later size changes (hidden tab, rotation, lazy layout) and
   // run a view change requested while the container had no size, which would otherwise zoom to the maximum.
   const pendingView = useRef<(() => void) | null>(null);
@@ -139,40 +192,42 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     const observer = new ResizeObserver(() => {
       map.invalidateSize();
       const size = map.getSize();
-      if (pendingView.current && size.x > 0 && size.y > 0) {
-        const view = pendingView.current;
-        pendingView.current = null;
-        view();
+      if (size.x > 0 && size.y > 0) {
+        if (pendingView.current) {
+          const view = pendingView.current;
+          pendingView.current = null;
+          view();
+        }
+        setViewport(readViewport());
       }
     });
     observer.observe(map.getContainer());
     return () => observer.disconnect();
-  }, [map]);
+  }, [map, readViewport]);
   const showWhenSized = useCallback((view: () => void) => {
     const size = map.getSize();
     if (size.x > 0 && size.y > 0) view();
     else pendingView.current = view;
   }, [map]);
 
-  const [zoom, setZoom] = useState(() => map.getZoom());
   useEffect(() => {
-    const onZoom = () => setZoom(map.getZoom());
-    map.on("zoomend", onZoom);
+    const syncViewport = () => setViewport(readViewport());
+    map.on("moveend", syncViewport);
     return () => {
-      map.off("zoomend", onZoom);
+      map.off("moveend", syncViewport);
     };
-  }, [map]);
+  }, [map, readViewport]);
 
   useEffect(() => {
-    if (!stations?.length) return;
+    if (!stations?.length || !viewport.bounds) return;
     const routeIds = new Set(routeStops?.map((s) => s.id));
     const layer = L.layerGroup();
-    const otherStations = stations.filter((s) => !routeIds.has(s.id));
-    // Cluster stations into grid cells at low zoom (< 14) to keep the map readable (A2).
-    if (zoom < 14 && otherStations.length > 40) {
-      const cellDeg = zoom <= 11 ? 0.035 : zoom === 12 ? 0.018 : 0.009;
+    const visibleStations = filterStationsInBounds(stations, viewport.bounds).filter((s) => !routeIds.has(s.id));
+    // Cluster visible stations into grid cells at wider zoom (< 15) to keep rendering fast and readable (A2).
+    if (viewport.zoom < CLUSTER_BELOW_ZOOM && visibleStations.length > CLUSTER_MIN_VISIBLE) {
+      const cellDeg = clusterCellDeg(viewport.zoom);
       const buckets = new Map<string, MapStation[]>();
-      for (const s of otherStations) {
+      for (const s of visibleStations) {
         const key = `${Math.floor(s.lat / cellDeg)}:${Math.floor(s.lng / cellDeg)}`;
         const list = buckets.get(key);
         if (list) list.push(s);
@@ -191,12 +246,12 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
           const lat = group.reduce((a, s) => a + s.lat, 0) / group.length;
           const lng = group.reduce((a, s) => a + s.lng, 0) / group.length;
           L.marker([lat, lng], { icon: clusterDivIcon(group.length), title: `${group.length} trạm` })
-            .on("click", () => map.setView([lat, lng], Math.min(15, zoom + 2), { animate: !prefersReducedMotion() }))
+            .on("click", () => map.setView([lat, lng], Math.min(16, viewport.zoom + 2), { animate: !prefersReducedMotion() }))
             .addTo(layer);
         }
       }
     } else {
-      for (const station of otherStations) {
+      for (const station of visibleStations) {
         L.circleMarker([station.lat, station.lng], {
           renderer, radius: 4, color: COLORS.muted, weight: 2, fillColor: "#fff", fillOpacity: 1,
         })
@@ -209,7 +264,7 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     return () => {
       layer.remove();
     };
-  }, [map, renderer, stations, routeStops, zoom]);
+  }, [map, renderer, stations, routeStops, viewport]);
 
   useEffect(() => {
     const layer = L.layerGroup();
@@ -233,7 +288,7 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
   // Frame the route only when its geometry changes, not on every live refresh.
   useEffect(() => {
     if (!path || path.length < 2) return;
-    showWhenSized(() => map.fitBounds(L.latLngBounds(path), { padding: [32, 32], animate: !prefersReducedMotion() }));
+    showWhenSized(() => map.fitBounds(L.latLngBounds(path), { padding: [32, 32], maxZoom: 16, animate: !prefersReducedMotion() }));
   }, [map, path, showWhenSized]);
 
   const centeredSelection = useRef<number | null>(null);

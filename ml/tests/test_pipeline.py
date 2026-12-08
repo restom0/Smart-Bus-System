@@ -41,7 +41,7 @@ def test_every_trip_is_in_one_split(report):
 
 
 def test_packages_follow_the_backend_contract(report):
-    for key in ("random_forest", "linear_regression", "decision_tree", "svr"):
+    for key in ("random_forest", "linear_regression", "bayesian_ridge", "decision_tree", "svr"):
         with zipfile.ZipFile(report["models"][key]["file"]) as package:
             metadata = json.loads(package.read("metadata.json"))
             assert metadata["task"] == "regression"

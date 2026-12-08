@@ -61,6 +61,12 @@ public class InMemoryVehiclePositionStore implements VehiclePositionStore {
                 .toList();
     }
 
+    @Override
+    public List<VehiclePosition> findAll() {
+        Instant now = clock.instant();
+        return positions.values().stream().filter(position -> !isExpired(position, now)).toList();
+    }
+
     private boolean isExpired(VehiclePosition position, Instant now) {
         Duration retention = properties.positions().retention();
         return retention != null && Duration.between(position.observedAt(), now).compareTo(retention) > 0;

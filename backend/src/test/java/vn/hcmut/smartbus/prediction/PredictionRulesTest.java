@@ -96,4 +96,23 @@ class PredictionRulesTest {
                 stops, new float[] {0.4f, 10f}, at("08:00:00"), at("08:00:00"), 180, lr, departures, 10_000);
         assertThat(lrStops.get(1).plusMinusMinutes()).isNull();
     }
+
+    /**
+     * AC-28 / AC-29 as amended for BR-09: N = max(1, round(half of the trees' P10-P90 + conformal q80 offset)).
+     * The submitted spec had no offset; with the offset of the 22/03/2025 model (2.48) the examples become ± 4 and ± 3.
+     */
+    @Test
+    void plusMinusAddsTheConformalOffsetToTheTreeHalfWidth() {
+        PredictionRules.Estimate nine = PredictionRules.apply(9, at("08:00:00"), at("08:00:00"), 180);
+        ActiveModelProvider.LoadedModel calibrated = new ActiveModelProvider.LoadedModel(
+                1L, "rf-1", ModelVersion.Family.RANDOM_FOREST, null, 2.48, null);
+        ActiveModelProvider.LoadedModel uncalibrated = new ActiveModelProvider.LoadedModel(
+                2L, "rf-2", ModelVersion.Family.RANDOM_FOREST, null, null, null);
+
+        assertThat(ArrivalPredictionService.plusMinusMinutes(nine, calibrated, (11 - 7) / 2.0)).isEqualTo(4);
+        assertThat(ArrivalPredictionService.plusMinusMinutes(nine, calibrated, (9.3 - 8.9) / 2.0)).isEqualTo(3);
+        // Without an offset in metadata.json the submitted rule applies, including the minimum of 1.
+        assertThat(ArrivalPredictionService.plusMinusMinutes(nine, uncalibrated, (11 - 7) / 2.0)).isEqualTo(2);
+        assertThat(ArrivalPredictionService.plusMinusMinutes(nine, uncalibrated, (9.3 - 8.9) / 2.0)).isEqualTo(1);
+    }
 }

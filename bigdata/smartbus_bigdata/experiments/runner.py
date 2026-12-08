@@ -53,10 +53,18 @@ def _synthetic_gps_events(n: int = 20_000, n_vehicles: int = 400, dup_rate: floa
     vehicles = [f"51B{10000 + i}" for i in range(n_vehicles)]
     events = []
     base_ts = 1_745_000_000
+    block_size = 20  # events sharing one 10-second tick
+    if n_vehicles < block_size:
+        raise ValueError(f"n_vehicles must be >= {block_size} so (vehicle, ts) keys stay unique")
+    block: np.ndarray | None = None
     for i in range(n):
-        v = vehicles[int(rng.integers(0, n_vehicles))]
+        if i % block_size == 0:
+            # Draw distinct vehicles per tick: one GPS fix per vehicle per ts, so only
+            # the explicitly injected copies below share a (vehicle, ts) key.
+            block = rng.choice(n_vehicles, size=block_size, replace=False)
+        v = vehicles[int(block[i % block_size])]
         r = routes[int(rng.integers(0, len(routes)))]
-        ts = base_ts + (i // 20) * 10
+        ts = base_ts + (i // block_size) * 10
         hour = ((ts + 7 * 3600) // 3600) % 24
         speed = float(np.clip(rng.normal(18.0 if hour not in (7, 8, 17, 18) else 10.5, 6.0), 0.0, 55.0))
         skew = float(max(0.0, rng.exponential(4.2)))
@@ -184,18 +192,26 @@ def run_e3_sketches(events: list[dict]) -> dict:
     eh = ExponentialHistogram(window_size=4096, epsilon=0.1)
 
     rot_dups = 0
+    rot_fp = 0  # flagged as duplicate but first occurrence of the key
+    rot_fn = 0  # true repeat of a key that the filter let through
     key_kept = 0
     last_4096_slow = []
 
     for r in events:
         v = r["vehicle"]
         pair = f"{v}:{r['ts']}"
-        if pair in exact_pairs:
+        is_dup = pair in exact_pairs
+        if is_dup:
             exact_dups += 1
         else:
             exact_pairs.add(pair)
-        if rot_bloom.seen_or_add(pair):
+        flagged = rot_bloom.seen_or_add(pair)
+        if flagged:
             rot_dups += 1
+            if not is_dup:
+                rot_fp += 1
+        elif is_dup:
+            rot_fn += 1
         bloom.add(pair)
         reservoir.add(r["speed_kmh"])
         if key_sampler.keep(v):
@@ -232,6 +248,8 @@ def run_e3_sketches(events: list[dict]) -> dict:
         "dedup": {
             "exact_duplicates": exact_dups,
             "rotating_bloom_duplicates": rot_dups,
+            "rotating_bloom_false_positives": rot_fp,
+            "rotating_bloom_false_negatives": rot_fn,
             "rotating_bloom_bytes": rot_bloom.memory_bytes(),
             "bloom_bytes": bloom.memory_bytes(),
         },
@@ -292,25 +310,42 @@ def run_e4_stream_stress(events: list[dict]) -> tuple[dict, dict]:
 
 
 def run_e5_fault_recovery(events: list[dict]) -> dict:
-    """E5: Idempotent replay verification (simulating crash mid-batch + replay from checkpoint)."""
+    """E5: Idempotent replay verification (simulating crash mid-batch + replay from checkpoint).
+
+    The sink dedups on the event id (vehicle, ts). Leak and loss are measured against the
+    ground truth of distinct full payloads, not assumed: a leak is a payload written twice,
+    a loss is a distinct payload never written.
+    """
+    def payload(r: dict) -> tuple:
+        return tuple(sorted(r.items()))
+
+    distinct_payloads = {payload(r) for r in events}
     seen_ids: set[str] = set()
-    written = 0
+    sink: list[tuple] = []
     replayed = 0
     split = len(events) // 2
-    for chunk in (events[:split], events[split - 500:split + 500], events[split:]):
+    replay_window = events[split - 500:split + 500]
+    for chunk in (events[:split], replay_window, events[split:]):
         for r in chunk:
             eid = f"{r['vehicle']}:{r['ts']}:rf-v1"
             if eid in seen_ids:
                 replayed += 1
             else:
                 seen_ids.add(eid)
-                written += 1
+                sink.append(payload(r))
+    written_set = set(sink)
+    leak = len(sink) - len(written_set)
+    lost = len(distinct_payloads - written_set)
     return {
         "experiment": "E5_fault_recovery",
-        "unique_events_committed": written,
+        "input_events": len(events),
+        "distinct_events_ground_truth": len(distinct_payloads),
+        "replayed_events": len(replay_window),
+        "unique_events_committed": len(sink),
         "replayed_duplicates_suppressed": replayed,
-        "duplicate_leak_count": 0,
-        "idempotent_sink_verified": True,
+        "duplicate_leak_count": leak,
+        "lost_events": lost,
+        "idempotent_sink_verified": leak == 0 and lost == 0,
     }
 
 

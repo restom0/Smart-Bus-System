@@ -82,6 +82,22 @@ public class RedisVehiclePositionStore implements VehiclePositionStore {
         return result;
     }
 
+    @Override
+    public List<VehiclePosition> findAll() {
+        Set<String> keys = redis.keys(VEHICLE_KEY + "*");
+        List<VehiclePosition> result = new ArrayList<>();
+        if (keys == null) {
+            return result;
+        }
+        for (String key : keys) {
+            Map<Object, Object> fields = redis.opsForHash().entries(key);
+            if (!fields.isEmpty()) {
+                result.add(parse(fields));
+            }
+        }
+        return result;
+    }
+
     private static String routeKey(long routeId, int direction) {
         return ROUTE_KEY + routeId + ":" + direction;
     }

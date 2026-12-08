@@ -35,6 +35,7 @@ split:                       # time cutoffs by trip start; purge whole trips who
 models:
   random_forest: {n_estimators: 60, max_depth: 14, min_samples_leaf: 20, max_samples: 0.5}   # keeps the ONNX file small enough to serve
   linear_regression: {}
+  bayesian_ridge: {}
   decision_tree: {max_depth: 14, min_samples_leaf: 5}
   svr: {C: 10.0, epsilon: 0.5, max_samples: 8000}
 

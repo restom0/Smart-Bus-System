@@ -34,7 +34,8 @@ class OnnxStructureTest {
     @Test
     void eachAlgorithmAcceptsOnlyItsOwnStructure() throws IOException {
         java.util.Set<ModelAlgorithm> linearHeads = java.util.EnumSet.of(
-                ModelAlgorithm.LINEAR_REGRESSION, ModelAlgorithm.RIDGE, ModelAlgorithm.ELASTIC_NET);
+                ModelAlgorithm.LINEAR_REGRESSION, ModelAlgorithm.RIDGE, ModelAlgorithm.BAYESIAN_RIDGE,
+                ModelAlgorithm.ELASTIC_NET);
         for (ModelAlgorithm algorithm : ModelAlgorithm.values()) {
             for (Map.Entry<ModelAlgorithm, String> fixture : FIXTURES.entrySet()) {
                 boolean expected = fixture.getKey() == algorithm

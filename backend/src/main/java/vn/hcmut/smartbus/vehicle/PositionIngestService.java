@@ -92,7 +92,10 @@ public class PositionIngestService {
         return Optional.ofNullable(roster.get(key));
     }
 
-    /** P2-4: 30-second EWMA smoothed speed fallback aligned with offline labels.py and streaming matcher.py. */
+    /**
+     * P2-4: fallback when the reported speed is missing or outside 0-120 km/h: EWMA with alpha = min(1, dt / 30 s),
+     * same as streaming matcher.py. Offline labels.py instead averages the last 30 s along the route.
+     */
     private static double derivedSpeed(VehiclePosition previous, Waypoint waypoint, Instant observedAt) {
         if (previous == null) {
             return 0;

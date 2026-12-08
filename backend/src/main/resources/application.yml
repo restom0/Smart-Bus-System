@@ -89,3 +89,4 @@ smartbus:
     admin-password: ${APP_ADMIN_PASSWORD:}
     scientist-username: ${APP_SCIENTIST_USERNAME:}
     scientist-password: ${APP_SCIENTIST_PASSWORD:}
+    seed-models: ${APP_SEED_MODELS:true}

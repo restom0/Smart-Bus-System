@@ -97,8 +97,13 @@ export function StationDetailPage() {
         </>
       }
       map={
-        <TransitMap label={`Vị trí trạm ${station.data.name}`} stations={markers.data} selectedStationId={id}
-          onSelectStation={(stationIdSelected) => navigate(`/stations/${stationIdSelected}`)} />
+        <TransitMap
+          label={`Vị trí trạm ${station.data.name}`}
+          stations={markers.data}
+          selectedStationId={id}
+          initialCenter={[station.data.lat, station.data.lng]}
+          onSelectStation={(stationIdSelected) => navigate(`/stations/${stationIdSelected}`)}
+        />
       }
     />
   );

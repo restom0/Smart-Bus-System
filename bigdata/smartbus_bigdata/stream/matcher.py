@@ -90,7 +90,10 @@ def place_behind(network: Network, previous: Position, lat: float, lng: float) -
 
 
 def derived_speed(previous: Position | None, ts: int, lat: float, lng: float) -> float:
-    """P2-4: 30s EWMA smoothed km/h fallback aligned with offline labels.py and backend PositionIngestService."""
+    """P2-4: EWMA fallback, alpha = min(1, dt / 30 s), same as backend PositionIngestService.
+
+    Offline labels.py instead averages the last 30 s along the route.
+    """
     if previous is None:
         return 0.0
     seconds = ts - previous.ts

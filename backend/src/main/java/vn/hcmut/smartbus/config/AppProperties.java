@@ -42,8 +42,8 @@ public record AppProperties(
     public record Evaluation(Duration pollInterval) {
     }
 
-    /** Accounts created at startup when absent; blank values skip creation. */
+    /** Accounts and default models created at startup when absent; blank account values skip creation. */
     public record Bootstrap(String adminUsername, String adminPassword, String scientistUsername,
-            String scientistPassword) {
+            String scientistPassword, boolean seedModels) {
     }
 }

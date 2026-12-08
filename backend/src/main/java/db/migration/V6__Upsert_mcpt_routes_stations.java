@@ -27,6 +27,8 @@ import vn.hcmut.smartbus.common.TextNormalizer;
  */
 public class V6__Upsert_mcpt_routes_stations extends BaseJavaMigration {
 
+    private static final int OPERATOR_MAX = 255;
+
     private static final int BATCH = 1_000;
 
     @Override
@@ -48,7 +50,7 @@ public class V6__Upsert_mcpt_routes_stations extends BaseJavaMigration {
         }
         try (PreparedStatement insert = connection.prepareStatement("""
                 insert into import_job (kind, source, started_at, finished_at, received_count, error_count, status, created_by)
-                values ('MCPT_SEED_SYNC', 'data/seed-mcpt (195 HCMC MCPT routes + Metro Line 1 feeders)', now(), now(), ?, 0, 'SUCCEEDED', 'system')""")) {
+                values ('LEGACY_SEED', 'data/seed-mcpt (195 HCMC MCPT routes + Metro Line 1 feeders)', now(), now(), ?, 0, 'SUCCEEDED', 'system')""")) {
             insert.setInt(1, stations + routes + stops + departures + vehicles);
             insert.executeUpdate();
         }
@@ -56,8 +58,8 @@ public class V6__Upsert_mcpt_routes_stations extends BaseJavaMigration {
 
     private int upsertStations(Connection connection) throws IOException, SQLException {
         String sql = """
-                insert into station (id, external_id, name, address, lat, lng, search_key)
-                values (?, ?, ?, ?, ?, ?, ?)
+                insert into station (id, external_id, name, address, lat, lng, search_key, code)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
                 on conflict (id) do update set
                     name = excluded.name,
                     address = coalesce(excluded.address, station.address),
@@ -78,6 +80,9 @@ public class V6__Upsert_mcpt_routes_stations extends BaseJavaMigration {
                 ps.setDouble(5, Double.parseDouble(row.get("lat")));
                 ps.setDouble(6, Double.parseDouble(row.get("lng")));
                 ps.setString(7, TextNormalizer.searchKey(name + " " + address));
+                // V3 made code NOT NULL; a station new to this seed has no MCPT code, so it keeps its id (V3 rule).
+                // Existing stations keep their code: the upsert does not touch it.
+                ps.setString(8, Long.toString(id));
                 count = add(ps, count);
             }
             ps.executeBatch();
@@ -104,7 +109,7 @@ public class V6__Upsert_mcpt_routes_stations extends BaseJavaMigration {
                 ps.setString(4, name);
                 ps.setString(5, TextNormalizer.searchKey(code + " " + name));
                 setText(ps, 6, row.get("route_type"));
-                setText(ps, 7, row.get("operator"));
+                setText(ps, 7, fitOperator(row.get("operator")));
                 setInt(ps, 8, row.get("ticket_price"));
                 setInt(ps, 9, row.get("distance_m"));
                 setText(ps, 10, row.get("trip_minutes"));
@@ -117,6 +122,19 @@ public class V6__Upsert_mcpt_routes_stations extends BaseJavaMigration {
             ps.executeBatch();
         }
         return count;
+    }
+
+    /**
+     * route.operator_name is varchar(255), the same limit the Admin form enforces. One MCPT route (62-9) lists six
+     * operators with phone numbers (278 chars): drop the phone numbers first so every operator name stays, and
+     * only cut the text if it is still too long.
+     */
+    static String fitOperator(String operator) {
+        if (operator == null || operator.length() <= OPERATOR_MAX) {
+            return operator;
+        }
+        String withoutPhones = operator.replaceAll(",?\\s*ĐT:\\s*[0-9().\\s-]+", " ").replaceAll("\\s{2,}", " ").trim();
+        return withoutPhones.length() <= OPERATOR_MAX ? withoutPhones : withoutPhones.substring(0, OPERATOR_MAX).trim();
     }
 
     private int upsertRouteStops(Connection connection) throws IOException, SQLException {
