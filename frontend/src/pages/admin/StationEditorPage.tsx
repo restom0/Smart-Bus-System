@@ -170,7 +170,7 @@ function StationFormPage({ station }: { station: AdminStationRow | null }) {
             </button>
           ) : (
             <button type="button" className="btn btn-secondary" disabled={setStatus.isPending}
-              onClick={() => setStatus.mutate({ id: station.id, active: true }, { onSuccess: () => navigate("/admin/data?tab=stations") })}>
+              onClick={() => setStatus.mutate({ id: station.id, active: true }, { onSuccess: () => navigate("/admin/data?tab=stations", { state: { saved: station.code, kind: "station", resumed: true } }) })}>
               Dùng lại trạm
             </button>
           )}
@@ -199,7 +199,7 @@ function StationFormPage({ station }: { station: AdminStationRow | null }) {
             <button type="button" className="btn btn-secondary" onClick={() => setConfirmDeactivate(false)}>Hủy</button>
             <button type="button" className="btn btn-danger" disabled={setStatus.isPending || references.isPending}
               onClick={() => setStatus.mutate({ id: station.id, active: false }, {
-                onSuccess: () => { setConfirmDeactivate(false); navigate("/admin/data?tab=stations"); },
+                onSuccess: () => { setConfirmDeactivate(false); navigate("/admin/data?tab=stations", { state: { saved: station.code, kind: "station", stopped: true } }); },
               })}>
               Xác nhận ngừng sử dụng
             </button>
