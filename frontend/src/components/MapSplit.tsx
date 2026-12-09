@@ -5,7 +5,10 @@ import styles from "./MapSplit.module.css";
 export type SheetSnap = "peek" | "half" | "full";
 
 /** Side panel + map on desktop/tablet; full-screen map + draggable snap-point bottom sheet on mobile (Figma P0-1). */
-export function MapSplit({ panel, map, label }: { panel: ReactNode; map: ReactNode; label: string }) {
+/** tabletNarrow: Figma tablet 61-2062 (UC-03 2a) keeps a ~43% panel under the map instead of a full-width one. */
+export function MapSplit({ panel, map, label, tabletNarrow = false }: {
+  panel: ReactNode; map: ReactNode; label: string; tabletNarrow?: boolean;
+}) {
   const [snap, setSnap] = useState<SheetSnap>("half");
   const panelRef = useRef<HTMLElement>(null);
   const handleRef = useRef<HTMLButtonElement>(null);
@@ -65,7 +68,7 @@ export function MapSplit({ panel, map, label }: { panel: ReactNode; map: ReactNo
   };
 
   return (
-    <div className={styles.split}>
+    <div className={`${styles.split}${tabletNarrow ? ` ${styles.tabletNarrow}` : ""}`}>
       <section ref={panelRef} className={`${styles.panel} ${styles[`snap_${snap}`]}`} aria-label={label} data-snap={snap}>
         <div className={styles.sheetBar}>
           <button

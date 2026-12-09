@@ -1,8 +1,7 @@
-import { useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { Icon, type IconName } from "../components/Icon";
-import { Dialog } from "../components/ui";
 import { useAuth } from "../lib/auth";
 import type { Role } from "../lib/types";
 import styles from "./ConsoleLayout.module.css";
@@ -15,21 +14,25 @@ interface NavItem {
   locked?: boolean;
   subLabel?: string;
   mobileMore?: boolean;
+  /** One-line description on the phone "Thêm" screen. */
+  hint?: string;
+  /** Other path prefixes that belong to this item (editor pages opened from its list). */
+  also?: string[];
 }
 
 const NAV: Record<Role, NavItem[]> = {
   ADMIN: [
-    { to: "/admin/data", label: "Dữ liệu xe buýt", short: "Dữ liệu", icon: "database" },
-    { to: "/admin/imports", label: "Lịch sử nhập dữ liệu", short: "Lịch sử", icon: "history", mobileMore: true },
+    { to: "/admin/data", label: "Dữ liệu xe buýt", short: "Dữ liệu", icon: "database",
+      also: ["/admin/routes", "/admin/stations", "/admin/stops", "/admin/schedules"] },
+    { to: "/admin/imports", label: "Lịch sử nhập dữ liệu", short: "Lịch sử", icon: "history", mobileMore: true,
+      hint: "Các lần nhập tuyến, trạm và lịch chạy" },
     { to: "/admin/test-sets", label: "Dữ liệu đánh giá", short: "Bộ test", icon: "flask" },
     { to: "/admin/results", label: "Kết quả đánh giá", short: "Kết quả", icon: "chart" },
     { to: "/admin/models", label: "Phiên bản mô hình", short: "Mô hình", icon: "layers" },
-    { to: "/admin/streaming", label: "Giám sát luồng", short: "Luồng", icon: "clock", mobileMore: true },
   ],
   DATA_SCIENTIST: [
     { to: "/ds/import", label: "Nhập mô hình", short: "Nhập mô hình", icon: "upload" },
     { to: "/ds/results", label: "Kết quả đánh giá", short: "Kết quả", icon: "chart" },
-    { to: "/ds/streaming", label: "Giám sát luồng", short: "Luồng", icon: "clock" },
     { to: "/forbidden", label: "Phiên bản mô hình", short: "Mô hình", icon: "lock", locked: true, subLabel: "Chỉ Administrator" },
   ],
 };
@@ -38,7 +41,17 @@ const NAV: Record<Role, NavItem[]> = {
 export function ConsoleLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setMoreOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [moreOpen]);
+  // A new page opens at its top, so a notice such as "Đã ngừng sử dụng …" is in view after a long editor.
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+
   if (!user) return null;
   const items = NAV[user.role];
   const primaryMobile = items.filter((item) => !item.locked && !item.mobileMore);
@@ -71,7 +84,8 @@ export function ConsoleLayout() {
             </div>
           ) : (
             <NavLink key={item.to} to={item.to} title={item.label}
-              className={({ isActive }) => [styles.item, isActive ? styles.itemActive : ""].join(" ")}>
+              className={({ isActive }) => [styles.item,
+                isActive || item.also?.some((p) => pathname.startsWith(p)) ? styles.itemActive : ""].join(" ")}>
               <Icon name={item.icon} />
               <span className={styles.label}>
                 <span style={{ display: "block", lineHeight: 1.25 }}>{item.label}</span>
@@ -99,15 +113,16 @@ export function ConsoleLayout() {
 
       <nav className={styles.bottomNav} aria-label="Điều hướng trên điện thoại">
         {primaryMobile.map((item) => (
-          <NavLink key={item.to} to={item.to}
-            className={({ isActive }) => `${styles.bottomItem} ${isActive ? styles.bottomActive : ""}`}>
+          <NavLink key={item.to} to={item.to} onClick={() => setMoreOpen(false)}
+            className={({ isActive }) => `${styles.bottomItem} ${!moreOpen && (isActive || item.also?.some((p) => pathname.startsWith(p))) ? styles.bottomActive : ""}`}>
             <span className={styles.bottomIcon}>
               <Icon name={item.icon} size={20} />
             </span>
             {item.short}
           </NavLink>
         ))}
-        <button type="button" className={styles.bottomItem} onClick={() => setMoreOpen(true)}>
+        <button type="button" className={`${styles.bottomItem} ${moreOpen ? styles.bottomActive : ""}`}
+          aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
           <span className={styles.bottomIcon}>
             <Icon name={user.role === "ADMIN" ? "menu" : "user"} size={20} />
           </span>
@@ -115,27 +130,28 @@ export function ConsoleLayout() {
         </button>
       </nav>
 
+      {/* Figma 77-78 (Admin "Thêm") and 77-372 (DS "Tài khoản"): a full screen above the bottom nav. */}
       {moreOpen && (
-        <Dialog title={user.role === "ADMIN" ? "Thêm" : "Tài khoản"} onClose={() => setMoreOpen(false)}>
-          <div className="stack" style={{ gap: 12 }}>
-            {moreMobile.map((item) => (
-              <Link key={item.to} to={item.to} className="btn btn-secondary btn-block"
-                style={{ justifyContent: "flex-start" }} onClick={() => setMoreOpen(false)}>
-                <Icon name={item.icon} />
-                {item.label}
-              </Link>
-            ))}
-            <div className="card card-tight" style={{ background: "var(--surface-alt)" }}>
-              <strong>{user.displayName}</strong>
-              <span className="muted" style={{ fontSize: 12 }}>
-                {user.role === "ADMIN" ? "Administrator" : "Data Scientist"}
+        <div className={styles.morePanel} role="dialog" aria-modal="true" aria-labelledby="more-title">
+          <h1 id="more-title" className="page-title">{user.role === "ADMIN" ? "Thêm" : "Tài khoản"}</h1>
+          {moreMobile.map((item) => (
+            <Link key={item.to} to={item.to} className={styles.moreCard} onClick={() => setMoreOpen(false)}>
+              <span className="stack" style={{ gap: 2, minWidth: 0 }}>
+                <strong>{item.label}</strong>
+                {item.hint && <span className="muted" style={{ fontSize: 14 }}>{item.hint}</span>}
               </span>
-            </div>
-            <button type="button" className="btn btn-danger btn-block" onClick={signOut}>
-              <Icon name="logout" />Đăng xuất
-            </button>
+              <Icon name="next" size={16} />
+            </Link>
+          ))}
+          <div className={styles.moreCard}>
+            <span className={styles.moreAvatar}>{user.role === "ADMIN" ? "QT" : "DS"}</span>
+            <span className="stack" style={{ gap: 2, flex: 1 }}>
+              <strong>{user.displayName}</strong>
+              <span className="muted" style={{ fontSize: 14 }}>{user.role === "ADMIN" ? "Administrator" : "Data Scientist"}</span>
+            </span>
           </div>
-        </Dialog>
+          <button type="button" className={`btn btn-block ${styles.moreLogout}`} onClick={signOut}>Đăng xuất</button>
+        </div>
       )}
     </div>
   );

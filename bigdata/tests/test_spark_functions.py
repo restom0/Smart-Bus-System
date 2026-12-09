@@ -17,6 +17,7 @@ from smartbus_bigdata.stream.job import partition_predictor, vehicle_state_fn
 from smartbus_bigdata.stream.models import read_package
 from smartbus_ml.config import DEFAULTS
 from smartbus_ml.features import LABEL
+from smartbus_ml.labels import SPEED_WINDOW_S
 
 
 def ddl_columns(ddl):
@@ -94,7 +95,7 @@ def test_state_function_keeps_the_last_position(network, mapping_file):
     assert len(out) == 1 and list(out[0].columns) == ddl_columns(MATCHED_DDL)
     assert (out[0]["status"] == "matched").all() and set(out[0]["plate"]) == {vehicle[:12].upper()}
     assert len(state.value) == len(ddl_columns(STATE_DDL))
-    assert state.value[-2] == fixes["ts"].iat[-1] and len(state.value[-1]) == 7
+    assert state.value[-2] == fixes["ts"].iat[-1] and len(state.value[-1]) == int(SPEED_WINDOW_S // 10) + 1  # fixes every 10 s inside the speed window
     assert state.timeout_ms == 1_800_000
 
     later = list(update((vehicle,), iter([fixes.tail(1), fixes.head(1)]), state))  # sent again, and late

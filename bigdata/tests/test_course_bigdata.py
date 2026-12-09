@@ -140,3 +140,27 @@ def test_stream_monitor_and_experiments_e1_to_e6(tmp_path: Path):
     assert "streaming_summary.json" in res["files"]
     assert (tmp_path / "E2_mapreduce_io.json").exists()
     assert (tmp_path / "E6_analytics.json").exists()
+
+
+def test_synthetic_events_only_injected_copies_share_a_key():
+    from smartbus_bigdata.experiments.runner import _synthetic_gps_events, run_e5_fault_recovery
+
+    events = _synthetic_gps_events(n=2000)
+    keys = [(r["vehicle"], r["ts"]) for r in events]
+    distinct_payloads = {tuple(sorted(r.items())) for r in events}
+    # Every repeated key must be an exact injected copy, never a different event.
+    assert len(set(keys)) == len(distinct_payloads) == 2000
+
+    from smartbus_bigdata.experiments.runner import run_e3_sketches
+
+    dedup = run_e3_sketches(events)["dedup"]
+    assert dedup["exact_duplicates"] == len(events) - 2000
+    assert dedup["rotating_bloom_duplicates"] == (
+        dedup["exact_duplicates"] + dedup["rotating_bloom_false_positives"] - dedup["rotating_bloom_false_negatives"]
+    )
+
+    e5 = run_e5_fault_recovery(events)
+    assert e5["unique_events_committed"] == 2000
+    assert e5["duplicate_leak_count"] == 0
+    assert e5["lost_events"] == 0
+    assert e5["idempotent_sink_verified"] is True

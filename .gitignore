@@ -48,3 +48,21 @@ venv/
 .codegraph/
 docs/review-evidence-*/
 out/review-evidence-*/
+
+# review / improvement reports and generated demo docs: kept locally, not committed
+docs/*.docx
+docs/AUDIT-AND-IMPROVEMENT-REPORT.*
+docs/improvement-checklist.md
+docs/review-*.md
+docs/ai-workspace-review-loop-*.json
+reports-and-slides/CARBON-*.md
+reports-and-slides/PROFESSOR-REVIEW-*.md
+
+# Local docs (not tracked)
+docs/*
+!docs/architecture.md
+!docs/REPRODUCTION-MANUAL.md
+reports-and-slides/
+bigdata/README.md
+CLAUDE.md
+ml/out-train-*.log

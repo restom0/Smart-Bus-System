@@ -26,6 +26,12 @@
   min-width: 0;
 }
 
+/* Cards in the scrolling panel keep their height instead of being squeezed (phone sheet, short screens). */
+.panel > *,
+.panelContent > * {
+  flex-shrink: 0;
+}
+
 .sheetBar {
   display: none;
 }
@@ -35,13 +41,34 @@
   min-height: 0;
 }
 
-@media (max-width: 1024px) and (min-width: 768px) {
+/* Figma tablet frames (3-14, 3-150, 60-1598, 60-1136): map on top, full-width panel underneath. */
+@media (max-width: 1023px) and (min-width: 768px) {
   .split {
-    grid-template-columns: 320px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(280px, 42%) minmax(0, 1fr);
+  }
+
+  .map {
+    grid-row: 1;
   }
 
   .panel {
-    padding: 18px;
+    grid-row: 2;
+    padding: 20px 24px;
+    border-right: none;
+    border-top: 1px solid var(--line-soft);
+  }
+
+  /* Figma tablet 61-2062 (UC-03 2a): panel ~43% wide, the rest of the lower half stays plain ground. */
+  .tabletNarrow {
+    background: var(--ground);
+  }
+
+  .tabletNarrow .panel {
+    width: 43%;
+    min-width: 320px;
+    justify-self: start;
+    border-right: 1px solid var(--line-soft);
   }
 }
 
@@ -50,7 +77,8 @@
     position: relative;
     display: block;
     flex: 1;
-    min-height: calc(100dvh - 64px);
+    /* Fills the screen under the header exactly, so the sheet heights below are fractions of the visible map. */
+    min-height: 0;
     overflow: hidden;
   }
 
@@ -73,14 +101,18 @@
     padding: 0 16px calc(24px + env(safe-area-inset-bottom, 0px));
     transition: height 200ms ease;
     overflow: hidden;
+    box-sizing: border-box;
   }
 
   .snap_peek {
-    height: 190px;
+    height: 24vh;
+    height: 24dvh;
   }
 
+  /* Default state. Figma mobile 4-14 / 4-150: the sheet covers the lower 47% of the screen. */
   .snap_half {
-    height: 54%;
+    height: 47vh;
+    height: 47dvh;
   }
 
   .snap_full {
@@ -100,7 +132,7 @@
     align-items: center;
     justify-content: center;
     gap: 4px;
-    min-height: 44px;
+    min-height: 32px;
     min-width: 112px;
     padding: 6px 14px;
     border: none;
@@ -118,9 +150,14 @@
     background: var(--line);
   }
 
+  /* Figma shows only the grip; the action stays in the button's accessible name. */
   .sheetAction {
-    line-height: 1.2;
-    font-size: 12px;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 
   .panelContent {

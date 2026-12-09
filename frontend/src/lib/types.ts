@@ -28,6 +28,7 @@ export interface StationMarker {
 
 export interface StationSummary extends StationMarker {
   address: string | null;
+  routeCodes?: string[];
 }
 
 export interface RouteSummary {
@@ -37,6 +38,7 @@ export interface RouteSummary {
   operatingStart: string | null;
   operatingEnd: string | null;
   ticketPrice: number | null;
+  directionCount?: number;
 }
 
 export interface StopItem {
@@ -185,6 +187,29 @@ export interface AdminRouteRow {
   outboundStops: number;
   inboundStops: number;
   updatedAt: string;
+  /** Per-direction summary for the "Lộ trình theo chiều" and "Lịch chạy" tabs. */
+  directions?: AdminDirectionSummary[];
+}
+
+export interface AdminDirectionSummary {
+  direction: number;
+  label: string;
+  firstStop: string | null;
+  lastStop: string | null;
+  stopCount: number;
+  departureCount: number;
+  firstDeparture: string | null;
+  lastDeparture: string | null;
+  headwayMinutes: number | null;
+  /** False after "Ngừng sử dụng lộ trình" / "Ngừng sử dụng lịch chạy" for this direction. */
+  stopsActive: boolean;
+  scheduleActive: boolean;
+}
+
+export interface AdminDirectionState {
+  direction: number;
+  stopsActive: boolean;
+  scheduleActive: boolean;
 }
 
 export interface AdminStop {
@@ -208,6 +233,7 @@ export interface AdminRouteDetail {
   inbound: AdminStop[];
   outboundDepartures: string[];
   inboundDepartures: string[];
+  directionStates?: AdminDirectionState[];
 }
 
 export interface AdminStationRow {
@@ -338,6 +364,21 @@ export interface ModelImportResult {
   checks: Check[];
   model: ModelSummary | null;
   evaluationNote: string | null;
+}
+
+/** Background upload job (UC-07): poll until DONE (result) or FAILED (error). */
+export interface ModelUploadJob {
+  id: string;
+  fileName: string;
+  sizeBytes: number;
+  status: "QUEUED" | "CHECKING" | "SAVING" | "DONE" | "FAILED";
+  /** Packages before this one while it is queued. */
+  ahead: number | null;
+  queuedAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  result: ModelImportResult | null;
+  error: string | null;
 }
 
 export interface ActivationRow {

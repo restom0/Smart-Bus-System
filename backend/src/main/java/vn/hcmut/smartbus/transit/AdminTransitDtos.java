@@ -22,7 +22,17 @@ public final class AdminTransitDtos {
     }
 
     public record AdminRouteRow(long id, String code, String name, RecordStatus status, long outboundStops,
-            long inboundStops, Instant updatedAt) {
+            long inboundStops, Instant updatedAt, List<AdminDirectionSummary> directions) {
+    }
+
+    /**
+     * One row of the Figma "Lộ trình theo chiều" and "Lịch chạy" tabs: first and last stop, stop count, and the
+     * departures of that direction (count, first, last, median gap in minutes; null when there are none), and whether
+     * the stop list and the timetable are still in use (Figma "Ngừng sử dụng lộ trình / lịch chạy").
+     */
+    public record AdminDirectionSummary(int direction, String label, String firstStop, String lastStop, int stopCount,
+            int departureCount, String firstDeparture, String lastDeparture, Integer headwayMinutes,
+            boolean stopsActive, boolean scheduleActive) {
     }
 
     public record AdminStop(int seq, long stationId, String name, boolean active) {
@@ -31,7 +41,11 @@ public final class AdminTransitDtos {
     public record AdminRouteDetail(long id, String code, String name, String routeType, String operatorName,
             Integer ticketPrice, String operatingStart, String operatingEnd, RecordStatus status,
             List<AdminStop> outbound, List<AdminStop> inbound, List<String> outboundDepartures,
-            List<String> inboundDepartures) {
+            List<String> inboundDepartures, List<AdminDirectionState> directionStates) {
+    }
+
+    /** Whether one direction's stop list and timetable are in use. */
+    public record AdminDirectionState(int direction, boolean stopsActive, boolean scheduleActive) {
     }
 
     /** {@code routeCodes}: every route listing the station, active or not, numeric codes first. */

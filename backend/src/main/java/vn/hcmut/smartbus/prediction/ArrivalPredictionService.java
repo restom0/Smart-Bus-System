@@ -37,6 +37,8 @@ import vn.hcmut.smartbus.transit.RouteScheduleRepository;
 import vn.hcmut.smartbus.transit.TransitDtos.StationDetail;
 import vn.hcmut.smartbus.transit.TransitDtos.StationRoute;
 import vn.hcmut.smartbus.transit.TransitQueryService;
+import vn.hcmut.smartbus.transit.Vehicle;
+import vn.hcmut.smartbus.transit.VehicleRepository;
 import vn.hcmut.smartbus.vehicle.VehiclePosition;
 import vn.hcmut.smartbus.vehicle.VehiclePositionStore;
 
@@ -66,10 +68,13 @@ public class ArrivalPredictionService {
     private final StreamingEtaStore streamingEta;
     private final AppProperties properties;
     private final Clock clock;
+    private final VehicleRepository vehicles;
 
     public ArrivalPredictionService(VehiclePositionStore positions, RouteGeometryService geometry,
             RouteRepository routes, RouteScheduleRepository schedules, TransitQueryService transit,
-            ActiveModelProvider activeModels, StreamingEtaStore streamingEta, AppProperties properties, Clock clock) {
+            ActiveModelProvider activeModels, StreamingEtaStore streamingEta, AppProperties properties, Clock clock,
+            VehicleRepository vehicles) {
+        this.vehicles = vehicles;
         this.positions = positions;
         this.geometry = geometry;
         this.routes = routes;
@@ -84,8 +89,15 @@ public class ArrivalPredictionService {
     public VehiclePredictions forVehicle(String plate) {
         Optional<VehiclePosition> found = positions.find(plate);
         if (found.isEmpty()) {
-            return new VehiclePredictions(plate, null, null, null, null, null, VehicleState.NO_POSITION, NO_POSITION,
-                    null, SOURCE_LABEL, List.of(), null, VehiclePosition.Source.UNKNOWN);
+            // UC-03 2a (Figma 61-2215): a registered bus keeps its route so the route and its stops stay visible.
+            // The direction is unknown without a fix, so it is left empty.
+            Optional<Route> registered = vehicles.findByNormalizedPlate(plate)
+                    .map(Vehicle::getRouteId)
+                    .flatMap(routes::findById)
+                    .filter(Route::isActive);
+            return new VehiclePredictions(plate, registered.map(Route::getId).orElse(null),
+                    registered.map(Route::getCode).orElse(null), null, null, null, VehicleState.NO_POSITION,
+                    NO_POSITION, null, SOURCE_LABEL, List.of(), null, VehiclePosition.Source.UNKNOWN);
         }
         VehiclePosition position = found.get();
         Optional<Route> route = routes.findById(position.routeId());

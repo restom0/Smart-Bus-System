@@ -71,6 +71,7 @@ def test_new_models_and_onnx_export():
     y = df[LABEL].to_numpy(dtype=np.float64)
     for key, params in [
         ("ridge", {"alpha": 5.0}),
+        ("bayesian_ridge", {}),
         ("gradient_boosting", {"n_estimators": 20, "max_depth": 3, "min_samples_leaf": 5}),
         ("hist_gradient_boosting", {"max_iter": 25, "max_depth": 4, "min_samples_leaf": 5}),
         ("knn", {"n_neighbors": 5}),
@@ -81,7 +82,7 @@ def test_new_models_and_onnx_export():
         preds = model.predict(x[100:])
         assert len(preds) == 40
         assert np.all(np.isfinite(preds))
-        if key in ("ridge", "gradient_boosting", "knn", "mlp"):
+        if key in ("ridge", "bayesian_ridge", "gradient_boosting", "knn", "mlp"):
             onnx_bytes = to_onnx(model, len(FEATURES))
             assert check_onnx(onnx_bytes, model, x[100:110]) < 1e-2
 

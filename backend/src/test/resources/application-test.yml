@@ -21,3 +21,4 @@ smartbus:
     admin-password: admin-test-password
     scientist-username: scientist
     scientist-password: scientist-test-password
+    seed-models: false

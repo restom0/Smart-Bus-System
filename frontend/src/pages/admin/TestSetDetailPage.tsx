@@ -25,6 +25,7 @@ export function TestSetDetailPage() {
   const { summary, columns, preview, evaluations } = detail.data;
   const current = all.data?.find((set) => set.current && set.id !== summary.id);
   const state = testSetState(summary);
+  const used = !summary.current && summary.evaluationCount > 0;
   const name = testSetName(summary);
 
   return (
@@ -36,9 +37,12 @@ export function TestSetDetailPage() {
           <span className={`badge ${state.tone}`}>{state.label}</span>
         </div>
         {!summary.current && (
-          <button type="button" className="btn btn-primary" onClick={() => setConfirming(true)}>
-            Đặt làm bộ test hiện hành
-          </button>
+          // Figma 144-19991: a used version is read-only; changing its data means importing a new version.
+          used ? <Link to="/admin/test-sets/new" className="btn btn-primary">Nhập phiên bản mới</Link> : (
+            <button type="button" className="btn btn-primary" onClick={() => setConfirming(true)}>
+              Đặt làm bộ test hiện hành
+            </button>
+          )
         )}
       </div>
       {created && (
@@ -51,7 +55,13 @@ export function TestSetDetailPage() {
           Hệ thống đã tạo tác vụ đánh giá cho mọi mô hình đã lưu; kết quả cập nhật khi tác vụ hoàn tất.
         </Alert>
       )}
-      {!summary.current && !makeCurrent.isSuccess && (
+      {used && !makeCurrent.isSuccess && (
+        <Alert tone="info">
+          Phiên bản này không phải bộ test hiện hành. Kết quả của {summary.evaluationCount} lần đánh giá trên phiên bản này
+          vẫn được giữ để đối chiếu.
+        </Alert>
+      )}
+      {!summary.current && !used && !makeCurrent.isSuccess && (
         <Alert tone="info">
           {current ? `Bộ test hiện hành là ${testSetName(current)}. ` : "Chưa có bộ test hiện hành. "}
           Khi đặt {name} làm hiện hành, mọi mô hình đã lưu được đánh giá lại tự động trên phiên bản này.

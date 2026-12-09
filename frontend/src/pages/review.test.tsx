@@ -5,7 +5,8 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 
 import { MapErrorBoundary } from "../components/TransitMap";
 import { pollInterval } from "../lib/adminQueries";
-import type { Comparison, JobRow, RouteDetail, TestSetSummary } from "../lib/types";
+import type { AdminRouteDetail, Comparison, JobRow, RouteDetail, TestSetSummary } from "../lib/types";
+import { DirectionPartDanger } from "./admin/DirectionPartStatus";
 import { ResultsPage } from "./ds/ResultsPage";
 import { RouteDetailPage } from "./public/RouteDetailPage";
 
@@ -71,11 +72,11 @@ describe("UC-12 step 4: a Data Scientist opens every evaluation run of one model
     renderAt("/ds/results", "/ds/results", <ResultsPage />);
 
     fireEvent.click((await screen.findAllByRole("button", { name: "Các lần đánh giá" }))[0]);
-    const dialog = await screen.findByRole("dialog", { name: "Các lần đánh giá · rf-v1" });
-    expect(await within(dialog).findAllByText("test-hcm · v2")).not.toHaveLength(0);
-    expect(within(dialog).getAllByText("test-hcm · v1")).not.toHaveLength(0);
+    const dialog = await screen.findByRole("dialog", { name: /^rf-v1 · / });
+    expect(await within(dialog).findAllByText(/^test-hcm · v2/)).not.toHaveLength(0);
+    expect(within(dialog).getAllByText(/^test-hcm · v1 · 400 mẫu/)).not.toHaveLength(0);
     expect(within(dialog).getAllByText("Gói thiếu danh sách chuyến train/validation")).not.toHaveLength(0);
-    expect(within(dialog).getAllByText("1.25")).not.toHaveLength(0);
+    expect(within(dialog).getAllByText(/MAE 1\.25 phút/)).not.toHaveLength(0);
   });
 });
 
@@ -114,5 +115,33 @@ describe("results seen from two sessions", () => {
   it("keep polling slowly after every job has finished, so new uploads still appear", () => {
     expect(pollInterval(true)).toBeLessThan(pollInterval(false));
     expect(pollInterval(false)).toBeGreaterThan(0);
+  });
+});
+
+describe("Figma 64-7486 / 144-7718: stopping one direction's timetable", () => {
+  const route: AdminRouteDetail = {
+    id: 5, code: "01", name: "Bến Thành – Bến xe Chợ Lớn", routeType: null, operatorName: null, ticketPrice: null,
+    operatingStart: null, operatingEnd: null, status: "ACTIVE", outbound: [], inbound: [],
+    outboundDepartures: ["05:00"], inboundDepartures: [],
+    directionStates: [{ direction: 0, stopsActive: true, scheduleActive: true }],
+  };
+
+  it("confirms with the route and direction it belongs to, then stops it", async () => {
+    serve({ "/api/v1/admin/routes/5/schedules/0/deactivate": { body: { id: 5 } } });
+    renderAt("/edit", "/edit", <DirectionPartDanger route={route} direction={0} part="schedules" back="/edit" />);
+    fireEvent.click(screen.getByRole("button", { name: "Ngừng sử dụng lịch chạy…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Ngừng sử dụng lịch chạy 01 · Lượt đi?" });
+    expect(within(dialog).getByText("Lịch chạy thuộc 1 tuyến và 1 lộ trình.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Lộ trình · Lượt đi")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Xác nhận ngừng sử dụng" }));
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalledWith("/api/v1/admin/routes/5/schedules/0/deactivate",
+      expect.objectContaining({ method: "POST" })));
+  });
+
+  it("offers to resume a stopped timetable instead", () => {
+    renderAt("/edit", "/edit", <DirectionPartDanger direction={0} part="schedules" back="/edit"
+      route={{ ...route, directionStates: [{ direction: 0, stopsActive: true, scheduleActive: false }] }} />);
+    expect(screen.getByText("Lịch chạy đang ngừng sử dụng")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dùng lại lịch chạy" })).toBeInTheDocument();
   });
 });

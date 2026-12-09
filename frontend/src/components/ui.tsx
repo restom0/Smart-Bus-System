@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { ApiError } from "../lib/api";
-import type { PositionSource } from "../lib/types";
 import { Icon, type IconName } from "./Icon";
 
 export function Spinner({ label = "Đang tải" }: { label?: string }) {
@@ -91,13 +90,6 @@ export function RouteBadge({ code, small }: { code: string; small?: boolean }) {
   return <span className={`route-badge${small ? " sm" : ""}`}>{code}</span>;
 }
 
-export function PositionSourceBadge({ source }: { source: PositionSource | undefined }) {
-  const label = source === "SIMULATED" ? "Dữ liệu mô phỏng"
-    : source === "REPLAY" ? "Dữ liệu phát lại"
-    : source === "LIVE" ? "GPS trực tiếp" : "Chưa xác minh nguồn";
-  return <span className={`badge ${source === "LIVE" ? "badge-muted" : "badge-warn"}`}>{label}</span>;
-}
-
 /** Minutes, "Xe sắp đến" or "Chưa thể dự đoán" (BR-03, BR-05, BR-06, BR-09). */
 export function Estimate({ state, minutes, plusMinusMinutes, eta, compact }: {
   state: "MINUTES" | "ARRIVING" | "UNAVAILABLE";
@@ -170,8 +162,10 @@ export function InfoPopover({ label, title, children }: { label: string; title: 
 }
 
 /** Modal with the warning mark of the design for destructive confirmations (UC-04 3a, UC-08). */
-export function Dialog({ title, subtitle, danger, wide, children, onClose }: {
+export function Dialog({ title, subtitle, danger, wide, side, children, onClose }: {
   title: string;
+  /** Right-hand sheet (Figma UC-12 "Chi tiết lần đánh giá"). */
+  side?: boolean;
   subtitle?: ReactNode;
   danger?: boolean;
   wide?: boolean;
@@ -223,8 +217,8 @@ export function Dialog({ title, subtitle, danger, wide, children, onClose }: {
     };
   }, []);
   return (
-    <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div ref={ref} tabIndex={-1} className={`dialog${wide ? " dialog-wide" : ""}`} role="dialog" aria-modal="true"
+    <div className={`dialog-backdrop${side ? " dialog-backdrop-side" : ""}`} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div ref={ref} tabIndex={-1} className={`dialog${wide ? " dialog-wide" : ""}${side ? " dialog-side" : ""}`} role="dialog" aria-modal="true"
         aria-labelledby={id}>
         <div className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap", gap: 14 }}>
           {danger && <span className="dialog-icon"><Icon name="warning" size={22} /></span>}
@@ -366,7 +360,7 @@ export function DataView<T>({ rows, columns, card, rowKey, rowClass, empty, comp
       </table>
       <div className="card-list">
         {rows.map((row) => (
-          <div key={rowKey(row)} className="card card-tight">{card(row)}</div>
+          <div key={rowKey(row)} className={`card card-tight${rowClass?.(row) ? ` ${rowClass(row)}` : ""}`}>{card(row)}</div>
         ))}
       </div>
     </div>

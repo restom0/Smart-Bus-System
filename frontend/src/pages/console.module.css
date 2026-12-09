@@ -332,3 +332,77 @@
   justify-content: flex-end;
   gap: 10px;
 }
+
+/* Figma tablet/mobile list cards (UC-04 Tablet). */
+.cardFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 16px;
+  margin: 0;
+}
+
+.cardFacts dt {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.cardFacts dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cardAction {
+  justify-content: center;
+  color: var(--primary);
+}
+
+.metricBox {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--ground);
+}
+
+.cardActionSlot > :global(.btn) {
+  width: 100%;
+  min-height: 40px;
+}
+
+/* Auto-evaluation job row: one line on wide screens, code + status then text on phones. */
+.jobRow {
+  display: grid;
+  grid-template-columns: minmax(72px, auto) minmax(0, 1fr) auto;
+  grid-template-areas: "code text status";
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.jobCode { grid-area: code; justify-self: start; }
+.jobText { grid-area: text; min-width: 0; }
+.jobStatus { grid-area: status; justify-self: end; }
+
+@media (max-width: 599px) {
+  /* Long buttons in a banner (rollback with a version code) take the full width and wrap instead of overflowing. */
+  .banner > :global(.btn) {
+    width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .jobRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "code status" "text text";
+  }
+}
+
+/* Figma UC-05 Tablet: below desktop the import history is a list of cards, not a table. */
+@media (max-width: 1023px) {
+  .tabletCards :global(.data-view .table) {
+    display: none;
+  }
+
+  .tabletCards :global(.data-view .card-list) {
+    display: flex;
+  }
+}

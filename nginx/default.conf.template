@@ -19,7 +19,7 @@ server {
     gzip_min_length 1024;
     gzip_types text/plain text/css application/javascript application/json image/svg+xml;
 
-    location ~ ^/api/v1/(ds/models|admin/test-sets)$ {
+    location ~ ^/api/v1/(ds/models|ds/models/uploads|admin/test-sets)$ {
         client_max_body_size 100m;
         proxy_pass ${API_UPSTREAM};
         proxy_http_version 1.1;
@@ -27,7 +27,10 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_read_timeout 120s;
+        # The web console queues models on /ds/models/uploads (202, then polls the job), so it never waits here.
+        # The synchronous /ds/models stays for API clients: checking and storing a 37 MB Random Forest took
+        # 45-72 s on an idle stack and up to about 6.5 min on a busy one, so it keeps a long read timeout.
+        proxy_read_timeout 600s;
     }
 
     location /api/ {

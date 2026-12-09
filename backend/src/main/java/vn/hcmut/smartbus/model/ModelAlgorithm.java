@@ -15,6 +15,7 @@ public enum ModelAlgorithm {
     RANDOM_FOREST("RandomForestRegressor", ModelVersion.Family.RANDOM_FOREST),
     LINEAR_REGRESSION("LinearRegression", ModelVersion.Family.BASELINE),
     RIDGE("Ridge", ModelVersion.Family.BASELINE),
+    BAYESIAN_RIDGE("BayesianRidge", ModelVersion.Family.BASELINE),
     ELASTIC_NET("ElasticNet", ModelVersion.Family.BASELINE),
     DECISION_TREE("DecisionTreeRegressor", ModelVersion.Family.BASELINE),
     SVR("SVR", ModelVersion.Family.BASELINE),
@@ -64,7 +65,7 @@ public enum ModelAlgorithm {
             case DECISION_TREE -> structure.isTreeEnsemble() && structure.trees() == 1;
             case GRADIENT_BOOSTING, HIST_GRADIENT_BOOSTING, LIGHTGBM ->
                     structure.isTreeEnsemble() && structure.trees() >= 2 && structure.hasBaseValues();
-            case LINEAR_REGRESSION, RIDGE, ELASTIC_NET -> !structure.isTreeEnsemble()
+            case LINEAR_REGRESSION, RIDGE, BAYESIAN_RIDGE, ELASTIC_NET -> !structure.isTreeEnsemble()
                     && !structure.has("SVMRegressor")
                     && !structure.has("Relu") && !structure.has("Tanh") && !structure.has("TopK")
                     && (structure.has("LinearRegressor") || structure.has("MatMul") || structure.has("Gemm"));

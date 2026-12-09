@@ -27,6 +27,7 @@ import vn.hcmut.smartbus.transit.RouteScheduleRepository;
 import vn.hcmut.smartbus.transit.TransitDtos.StationDetail;
 import vn.hcmut.smartbus.transit.TransitDtos.StationRoute;
 import vn.hcmut.smartbus.transit.TransitQueryService;
+import vn.hcmut.smartbus.transit.VehicleRepository;
 import vn.hcmut.smartbus.vehicle.VehiclePosition;
 import vn.hcmut.smartbus.vehicle.VehiclePositionStore;
 
@@ -84,7 +85,7 @@ class StreamingEtaTest {
                 new ObjectMapper().readTree(PAYLOAD)));
 
         var api = new ArrivalPredictionService(positions, geometry, routes, schedules, transit, models, redis,
-                app, Clock.fixed(OBSERVED.plusSeconds(60), ZoneOffset.UTC));
+                app, Clock.fixed(OBSERVED.plusSeconds(60), ZoneOffset.UTC), mock(VehicleRepository.class));
         var vehicle = api.forVehicle("DEMO01");
         assertThat(vehicle.state()).isEqualTo(VehicleState.OK);
         assertThat(vehicle.stops().getFirst().minutes()).isEqualTo(4);

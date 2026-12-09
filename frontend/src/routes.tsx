@@ -60,6 +60,14 @@ export const routes: RouteObject[] = [
           { path: "routes/new", lazy: routeEditor },
           { path: "routes/:routeId", lazy: routeEditor },
           {
+            path: "stops/new",
+            lazy: async () => ({ Component: (await import("./pages/admin/RouteStopsEditorPage")).RouteStopsEditorPage }),
+          },
+          {
+            path: "schedules/new",
+            lazy: async () => ({ Component: (await import("./pages/admin/RouteScheduleEditorPage")).RouteScheduleEditorPage }),
+          },
+          {
             path: "routes/:routeId/stops/:direction",
             lazy: async () => ({ Component: (await import("./pages/admin/RouteStopsEditorPage")).RouteStopsEditorPage }),
           },

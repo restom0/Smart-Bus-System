@@ -125,8 +125,10 @@ public class ModelPackageValidator {
             checks.add(pass(CHECK_TASK));
         } else {
             List<String> reasons = new ArrayList<>();
-            if (!regression) reasons.add("loại bài toán là " + trim(metadata.task()) + ", yêu cầu regression");
-            if (!minutes) reasons.add("đơn vị đầu ra là " + trim(metadata.outputUnit()) + ", yêu cầu phút");
+            if (!regression) reasons.add(blank(metadata.task()) ? "chưa khai báo loại bài toán, yêu cầu regression"
+                    : "loại bài toán là " + trim(metadata.task()) + ", yêu cầu regression");
+            if (!minutes) reasons.add(blank(metadata.outputUnit()) ? "chưa khai báo đơn vị đầu ra, yêu cầu phút"
+                    : "đơn vị đầu ra là " + trim(metadata.outputUnit()) + ", yêu cầu phút");
             checks.add(fail(CHECK_TASK, capitalize(String.join("; ", reasons))));
         }
 

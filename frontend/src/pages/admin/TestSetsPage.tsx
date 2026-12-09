@@ -6,6 +6,7 @@ import { useAdminTestSets } from "../../lib/adminQueries";
 import { date } from "../../lib/format";
 import { testSetRange, testSetState } from "../../lib/testSets";
 import css from "../console.module.css";
+import { CardAction, CardFacts } from "./cards";
 
 /** UC-11: the Admin's evaluation data versions; exactly one is current. */
 export function TestSetsPage() {
@@ -34,7 +35,7 @@ export function TestSetsPage() {
                   <span className="badge badge-ok" style={{ fontFamily: "var(--font)" }}>Hiện hành</span>
                 </div>
                 <span className={css.small}>
-                  {current.rowCount.toLocaleString("vi-VN")} mẫu · nhập {date(current.createdAt)} · {current.evaluationCount} mô hình đã đánh giá
+                  {current.rowCount.toLocaleString("vi-VN")} mẫu · thiết lập {date(current.createdAt)} · {current.evaluationCount} mô hình đã đánh giá
                 </span>
               </div>
               <Link to="/admin/models" className="btn btn-secondary">Xem kết quả mô hình</Link>
@@ -71,7 +72,7 @@ export function TestSetsPage() {
               { header: "Nguồn", cell: (set) => <span className="mono" style={{ fontSize: 13 }}>{set.fileName}</span> },
               { header: "Số mẫu", cell: (set) => <span className="mono">{set.rowCount}</span> },
               { header: "Trạng thái", cell: (set) => <span className={`badge ${testSetState(set).tone}`}>{testSetState(set).label}</span> },
-              { header: "Đã dùng", cell: (set) => (set.evaluationCount > 0 ? `${set.evaluationCount} lần đánh giá` : "Chưa dùng") },
+              { header: "Lần đánh giá", cell: (set) => (set.evaluationCount > 0 ? `${set.evaluationCount} lần` : "Chưa có") },
               {
                 header: "",
                 align: "right",
@@ -80,14 +81,15 @@ export function TestSetsPage() {
             ]}
             card={(set) => (
               <>
-                <div className="spread">
-                  <span className={css.code}>{set.code} · v{set.version}</span>
+                <div className="spread" style={{ alignItems: "flex-start" }}>
+                  <span className="stack" style={{ gap: 2 }}>
+                    <span className={css.code}>{set.code} · v{set.version}</span>
+                    <span className={`mono ${css.small}`}>{set.fileName}</span>
+                  </span>
                   <span className={`badge ${testSetState(set).tone}`}>{testSetState(set).label}</span>
                 </div>
-                <span className={css.small}>
-                  {set.rowCount} mẫu · {testSetRange(set)} · {set.evaluationCount > 0 ? `${set.evaluationCount} lần đánh giá` : "chưa dùng"}
-                </span>
-                <Link to={`/admin/test-sets/${set.id}`} className="btn btn-secondary btn-sm">Xem</Link>
+                <CardFacts facts={[["Số mẫu", set.rowCount], ["Lần đánh giá", set.evaluationCount > 0 ? `${set.evaluationCount} lần` : "Chưa có"]]} />
+                <CardAction to={`/admin/test-sets/${set.id}`} label="Xem chi tiết" />
               </>
             )}
           />

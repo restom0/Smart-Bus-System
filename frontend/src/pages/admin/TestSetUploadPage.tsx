@@ -159,7 +159,7 @@ export function TestSetUploadPage() {
             </>
           ) : (
             <div className="spread">
-              <h2 className={css.cardTitle} style={{ overflowWrap: "anywhere" }}>Kiểm tra {file.name}</h2>
+              <h2 className={css.cardTitle} style={{ overflowWrap: "break-word" }}>Kiểm tra {file.name}</h2>
               <span className={`mono ${css.small}`}>{bytes(file.size)}</span>
             </div>
           )}

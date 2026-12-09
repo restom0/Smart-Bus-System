@@ -4,7 +4,7 @@ import type { TestSetSummary } from "./types";
 /** Badge of a test set version: the current one, used ones (read-only) and unused valid ones. */
 export function testSetState(set: TestSetSummary): { label: string; tone: string } {
   if (set.current) return { label: "Hiện hành", tone: "badge-ok" };
-  if (set.evaluationCount > 0) return { label: "Đã dùng · chỉ đọc", tone: "badge-muted" };
+  if (set.evaluationCount > 0) return { label: "Đã dùng", tone: "badge-muted" };
   return { label: "Hợp lệ · chưa dùng", tone: "badge-info" };
 }
 

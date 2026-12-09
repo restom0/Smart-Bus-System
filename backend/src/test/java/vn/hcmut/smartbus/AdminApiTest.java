@@ -117,6 +117,30 @@ class AdminApiTest extends ApiTestSupport {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/admin/routes/" + id).header("Authorization", token))
                 .andExpect(jsonPath("$.name").value("Tuyến đã sửa"));
+        // Per-direction rows of the "Lộ trình theo chiều" and "Lịch chạy" tabs.
+        mvc.perform(get("/api/v1/admin/routes").param("q", "T99").header("Authorization", token))
+                .andExpect(jsonPath("$[0].directions[0].stopCount").value(3))
+                .andExpect(jsonPath("$[0].directions[0].departureCount").value(2))
+                .andExpect(jsonPath("$[0].directions[0].firstDeparture").value("05:00"))
+                .andExpect(jsonPath("$[0].directions[0].lastDeparture").value("05:30"))
+                .andExpect(jsonPath("$[0].directions[0].headwayMinutes").value(30))
+                .andExpect(jsonPath("$[0].directions[1].stopCount").value(2))
+                .andExpect(jsonPath("$[0].directions[1].headwayMinutes").doesNotExist());
+    }
+
+    /** Figma UC-04 "Thêm tuyến": the route is saved first, stops and schedules come later. */
+    @Test
+    void routeWithoutStopsIsSavedButSingleStopDirectionIsNot() throws Exception {
+        String token = adminToken();
+        mvc.perform(post("/api/v1/admin/routes").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"T-EMPTY\",\"name\":\"Tuyến chưa có lộ trình\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/admin/routes").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"T-ONE\",\"name\":\"Tuyến một trạm\",\"inbound\":[{\"seq\":1,\"stationId\":1}]}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.errors[0].field").value("inbound"));
     }
 
     /** AC-12: a deactivated station disappears for bus users but the record stays. */
@@ -364,6 +388,41 @@ class AdminApiTest extends ApiTestSupport {
     private JsonNode outboundStops(long routeId) throws Exception {
         return read(mvc.perform(get("/api/v1/routes/" + routeId)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString()).get("directions").get(0).get("stops");
+    }
+
+    /** Figma "Ngừng sử dụng lộ trình / lịch chạy": a stopped direction or timetable is hidden but kept. */
+    @Test
+    void stoppedDirectionAndTimetableAreHiddenButKept() throws Exception {
+        String token = adminToken();
+        long a = createStation(token, "Trạm chiều ngừng A", 10.7700, 106.6900);
+        long b = createStation(token, "Trạm chiều ngừng B", 10.7800, 106.7000);
+        long route = createRoute(token, "REG-DIR", a, b);
+        mvc.perform(put("/api/v1/admin/routes/" + route + "/schedules/0").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"departures\":[\"05:00\",\"05:30\"]}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/routes/" + route)).andExpect(jsonPath("$.directions[0].departures.length()").value(2));
+
+        mvc.perform(post("/api/v1/admin/routes/" + route + "/schedules/0/deactivate").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/routes/" + route)).andExpect(jsonPath("$.directions[0].departures.length()").value(0));
+        mvc.perform(put("/api/v1/admin/routes/" + route + "/schedules/0").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"departures\":[\"06:00\"]}"))
+                .andExpect(status().isConflict());
+
+        mvc.perform(post("/api/v1/admin/routes/" + route + "/stops/0/deactivate").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/routes/" + route)).andExpect(jsonPath("$.directions.length()").value(0));
+        mvc.perform(get("/api/v1/stations/" + a)).andExpect(jsonPath("$.routes.length()").value(0));
+        // The records stay and the Admin list says they are stopped.
+        mvc.perform(get("/api/v1/admin/routes").param("q", "REG-DIR").header("Authorization", token))
+                .andExpect(jsonPath("$[0].directions[0].stopCount").value(2))
+                .andExpect(jsonPath("$[0].directions[0].departureCount").value(2))
+                .andExpect(jsonPath("$[0].directions[0].stopsActive").value(false))
+                .andExpect(jsonPath("$[0].directions[0].scheduleActive").value(false));
+
+        mvc.perform(post("/api/v1/admin/routes/" + route + "/stops/0/activate").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/routes/" + route)).andExpect(jsonPath("$.directions.length()").value(1));
     }
 
     @Test

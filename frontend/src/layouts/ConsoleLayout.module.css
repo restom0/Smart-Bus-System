@@ -206,3 +206,48 @@
     background: var(--sidebar-active);
   }
 }
+
+/* Phones: "Thêm" / "Tài khoản" screen (Figma 77-78, 77-372). */
+.morePanel {
+  position: fixed;
+  inset: 0 0 68px 0;
+  z-index: 850;
+  overflow-y: auto;
+  background: var(--ground);
+  padding: 28px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.moreCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.moreAvatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.moreLogout {
+  border: 1px solid var(--danger);
+  color: var(--danger);
+  background: var(--surface);
+}

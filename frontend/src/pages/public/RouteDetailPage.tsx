@@ -1,13 +1,13 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { Icon } from "../../components/Icon";
 import { MapSplit } from "../../components/MapSplit";
 import { TransitMap } from "../../components/TransitMap";
-import { Alert, EmptyState, ErrorAlert, PositionSourceBadge, RouteBadge, SourceChip, Spinner, usePageTitle } from "../../components/ui";
+import { Alert, ErrorAlert, RouteBadge, SourceChip, Spinner, usePageTitle } from "../../components/ui";
 import { ApiError } from "../../lib/api";
 import { positionExpired, useNow } from "../../lib/live";
-import { clock, hhmmToMinutes, minutesNowInVietnam } from "../../lib/format";
+import { hhmmToMinutes, minutesNowInVietnam } from "../../lib/format";
 import { decodePolyline } from "../../lib/polyline";
 import { useRoute, useRouteVehicles } from "../../lib/queries";
 import styles from "./public.module.css";
@@ -18,7 +18,6 @@ export function RouteDetailPage() {
   const id = Number(routeId);
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
-  const [selectedPlate, setSelectedPlate] = useState<string | null>(null);
   const route = useRoute(id);
   usePageTitle(route.data ? `Tuyến ${route.data.code} — ${route.data.name}` : "Chi tiết tuyến");
   const now = useNow();
@@ -26,7 +25,6 @@ export function RouteDetailPage() {
   const wanted = Number(params.get("direction") ?? directions[0]?.direction ?? 0);
   const direction = directions.find((d) => d.direction === wanted) ?? directions[0];
   const vehicles = useRouteVehicles(direction ? id : undefined, direction?.direction ?? 0);
-  const selectedVehicle = vehicles.data?.find((v) => v.plate === selectedPlate) ?? null;
   const path = useMemo(() => (direction?.path ? decodePolyline(direction.path) : []), [direction]);
   const stops = useMemo(
     () => direction?.stops.map((stop) => ({ id: stop.stationId, name: stop.name, lat: stop.lat, lng: stop.lng })) ?? [],
@@ -71,20 +69,36 @@ export function RouteDetailPage() {
       label="Thông tin tuyến"
       panel={
         <>
-          <div className={styles.heading}>
-            <Link to="/routes" className={styles.backButton} aria-label="Quay lại tìm tuyến"><Icon name="back" /></Link>
+          <div className={styles.heading} style={{ alignItems: "center" }}>
+            <Link to="/routes" className={styles.backPlain} aria-label="Quay lại tìm tuyến"><Icon name="back" /></Link>
             <RouteBadge code={route.data.code} />
-            <div className="stack" style={{ gap: 2 }}>
-              <h1 style={{ fontSize: 20, lineHeight: "28px", fontWeight: 700 }}>{route.data.name}</h1>
+            <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+              <h1 style={{ fontSize: 18, lineHeight: "24px", fontWeight: 700 }}>{route.data.name}</h1>
               <span className={`${styles.small} mono`}>
-                {route.data.operatingStart ?? "—"} – {route.data.operatingEnd ?? "—"}
-                {route.data.headway ? ` · ${route.data.headway} phút/chuyến` : ""}
+                {route.data.operatingStart && route.data.operatingEnd
+                  ? `${route.data.operatingStart} – ${route.data.operatingEnd}` : "Chưa có lịch chạy"}
               </span>
             </div>
           </div>
 
           {directions.length === 0 ? (
-            <EmptyState icon="route" title="Tuyến chưa có dữ liệu lộ trình" />
+            <>
+              <div className={styles.toggle} role="tablist" aria-label="Chiều">
+                <button type="button" role="tab" aria-selected className={`${styles.toggleButton} ${styles.toggleActive}`} disabled>Lượt đi</button>
+                <button type="button" role="tab" aria-selected={false} className={styles.toggleButton} disabled>Lượt về</button>
+              </div>
+              <section className={styles.panelCard}>
+                <div className="spread">
+                  <h2 className={styles.panelTitle}>Biểu đồ giờ</h2>
+                  <SourceChip kind="schedule" />
+                </div>
+                <span className={styles.small}>Chưa có lịch chạy cho lượt này.</span>
+              </section>
+              <Alert tone="warn" title="Tuyến chưa có dữ liệu lộ trình">
+                Tuyến {route.data.code} chưa có dữ liệu lộ trình nên chưa vẽ được bản đồ và danh sách trạm.
+                {route.data.operatingStart ? "" : " Tuyến cũng chưa có lịch chạy nên chưa có biểu đồ giờ."}
+              </Alert>
+            </>
           ) : (
             <>
               <div className={styles.toggle} role="tablist" aria-label="Chiều">
@@ -96,13 +110,10 @@ export function RouteDetailPage() {
                   </button>
                 ))}
               </div>
-              {direction && (
-                <span className={styles.small}>{direction.fromName} → {direction.toName}</span>
-              )}
 
-              <div className="stack" style={{ gap: 10 }}>
+              <section className={styles.panelCard}>
                 <div className="spread">
-                  <h2 className="section-title">Biểu đồ giờ</h2>
+                  <h2 className={styles.panelTitle}>Biểu đồ giờ</h2>
                   <SourceChip kind="schedule" />
                 </div>
                 {direction && direction.departures.length > 0 ? (
@@ -112,77 +123,61 @@ export function RouteDetailPage() {
                     ))}
                   </div>
                 ) : <span className={styles.small}>Chưa có biểu đồ giờ.</span>}
-              </div>
+              </section>
 
-              <div className="stack" style={{ gap: 10 }}>
-                <h2 className="section-title">Xe đang chạy</h2>
+              <section className={styles.panelCard}>
+                <h2 className={styles.panelTitle}>Xe đang chạy</h2>
                 {/* BR-07: a failed request is reported, never shown as "no vehicles". */}
                 <ErrorAlert error={vehicles.error} onRetry={() => void vehicles.refetch()} />
                 {vehicles.data?.length ? vehicles.data.map((vehicle) => {
-                  const isPicked = selectedPlate === vehicle.plate;
+                  const stale = vehicle.stale || positionExpired(vehicle.validUntil, now);
                   return (
-                    <div key={vehicle.plate} className={styles.vehicle} style={isPicked ? { borderColor: "var(--primary)", background: "var(--primary-soft)" } : undefined}>
-                      <span className={styles.vehicleIcon}><Icon name="bus" /></span>
+                    <div key={vehicle.plate} className={styles.vehicle}>
+                      <span className={styles.vehicleIcon}><Icon name="bus" size={16} /></span>
                       <span className={styles.grow}>
-                        <span className="row" style={{ gap: 6 }}>
-                          <span className="mono" style={{ fontWeight: 600 }}>{vehicle.plate}</span>
-                          {direction && <span className="badge badge-muted">{direction.label}</span>}
-                        </span>
+                        <span style={{ fontWeight: 700, fontSize: 14 }}>Xe <span className="nowrap">{vehicle.plate}</span></span>
                         <span className={styles.small}>
-                          {vehicle.stale || positionExpired(vehicle.validUntil, now) ? `Dữ liệu xe chưa cập nhật · ${clock(vehicle.observedAt)}`
-                            : vehicle.nextStopName ? `Sắp tới ${vehicle.nextStopName} · ${clock(vehicle.observedAt)}` : `Gần cuối tuyến · ${clock(vehicle.observedAt)}`}
-                        </span>
-                        <span className="row" style={{ gap: 6, marginTop: 2 }}>
-                          <PositionSourceBadge source={vehicle.source} />
-                          <button type="button" className="btn btn-ghost btn-sm" style={{ padding: "0 8px", fontSize: 12 }}
-                            onClick={() => setSelectedPlate(isPicked ? null : vehicle.plate)}>
-                            {isPicked ? "Bỏ đánh dấu trạm" : "Đánh dấu trạm đã qua"}
-                          </button>
+                          {stale ? "Dữ liệu xe chưa cập nhật"
+                            : vehicle.nextStopName ? `Gần ${vehicle.nextStopName}` : "Gần cuối tuyến"}
                         </span>
                       </span>
-                      <Link to={`/vehicles/${encodeURIComponent(vehicle.plate)}`}
-                        style={{ color: "var(--primary)", fontWeight: 600, fontSize: 14, textDecoration: "none", whiteSpace: "nowrap" }}>
+                      <Link to={`/vehicles/${encodeURIComponent(vehicle.plate)}`} className={styles.vehicleLink}>
                         Xem giờ đến
                       </Link>
                     </div>
                   );
                 }) : vehicles.error ? null : vehicles.isPending ? <Spinner label="Đang tải xe" />
                   : <span className={styles.small}>Hiện không có xe đang chạy ở chiều này.</span>}
-              </div>
+              </section>
 
-              <div className="stack" style={{ gap: 4 }}>
-                <div className="spread">
-                  <h2 className="section-title">Danh sách trạm</h2>
-                  {selectedVehicle && (
-                    <span className={styles.small}>Xe {selectedVehicle.plate}</span>
-                  )}
-                </div>
-                <ol className={styles.list}>
-                  {direction?.stops.map((stop) => {
-                    const passed = selectedVehicle?.nextStopSeq != null && stop.seq < selectedVehicle.nextStopSeq;
-                    return (
-                      <li key={stop.seq} style={passed ? { opacity: 0.55 } : undefined}>
-                        <Link to={`/stations/${stop.stationId}`} className={styles.listLink}>
-                          <span className={styles.stopNo} style={passed ? { background: "var(--surface-alt)", color: "var(--subtle)" } : undefined}>{stop.seq}</span>
-                          <span className={styles.grow}>
-                            <span style={{ fontWeight: 500, display: "block" }}>{stop.name}</span>
-                            <span className={styles.small}>
-                              {(stop.distanceM / 1000).toFixed(1)} km từ đầu tuyến{passed ? " · đã qua" : ""}
-                            </span>
-                          </span>
-                        </Link>
-                      </li>
-                    );
-                  })}
+              <section className={styles.panelCard}>
+                <h2 className={styles.panelTitle}>Danh sách trạm</h2>
+                <ol className={styles.stopList}>
+                  {direction?.stops.map((stop) => (
+                    <li key={stop.seq}>
+                      <Link to={`/stations/${stop.stationId}`} className={styles.stopLink}>
+                        <span className={styles.stopNo}>{stop.seq}</span>
+                        <span>{stop.name}</span>
+                      </Link>
+                    </li>
+                  ))}
                 </ol>
-              </div>
+              </section>
             </>
           )}
         </>
       }
       map={
         <TransitMap label={`Lộ trình tuyến ${route.data.code}`} path={path} routeStops={stops}
-          vehicles={mapVehicles}
+          vehicles={mapVehicles} legend={false} terminalLabels
+          notice={directions.length === 0
+            ? { title: "Tuyến chưa có dữ liệu lộ trình", body: `Tuyến ${route.data.code} · ${route.data.name}` } : undefined}
+          overlay={direction && (
+            <span className={styles.mapPill}>
+              <RouteBadge code={route.data.code} small />
+              <span>{direction.label} · {direction.fromName} → {direction.toName}</span>
+            </span>
+          )}
           onSelectStation={(stationId) => navigate(`/stations/${stationId}`)}
           onSelectVehicle={(plate) => navigate(`/vehicles/${encodeURIComponent(plate)}`)} />
       }

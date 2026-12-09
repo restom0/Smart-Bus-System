@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery } from "@tanstack/react-query";
 
 import { api } from "./api";
 import type {
@@ -44,6 +44,17 @@ export function useRoute(routeId: number | undefined) {
     queryFn: ({ signal }) => api<RouteDetail>(`/api/v1/routes/${routeId}`, { signal }),
     enabled: routeId !== undefined && !Number.isNaN(routeId),
     staleTime: 5 * 60_000,
+  });
+}
+
+/** Details of several routes (same cache as useRoute), e.g. to draw the first search results on the map. */
+export function useRoutes(routeIds: number[]) {
+  return useQueries({
+    queries: routeIds.map((routeId) => ({
+      queryKey: ["route", routeId],
+      queryFn: ({ signal }: { signal: AbortSignal }) => api<RouteDetail>(`/api/v1/routes/${routeId}`, { signal }),
+      staleTime: 5 * 60_000,
+    })),
   });
 }
 

@@ -2,10 +2,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { Icon } from "../../components/Icon";
-import { Alert, DataView, Dialog, EmptyState, ErrorAlert, KeyValues, Spinner, StatusChip, usePageTitle } from "../../components/ui";
+import { Alert, DataView, Dialog, EmptyState, ErrorAlert, KeyValues, Spinner, usePageTitle } from "../../components/ui";
 import {
   useActivateModel, useActivations, useCurrentTestSet, useModelDetail, useModels, useRollbackModel,
 } from "../../lib/adminQueries";
+import { ApiError } from "../../lib/api";
 import { algorithmName } from "../../lib/catalog";
 import { bytes, dateTime, metric } from "../../lib/format";
 import { JOB_STATUS, modelState } from "../../lib/labels";
@@ -27,9 +28,6 @@ export function ModelsPage() {
   const [rollingBack, setRollingBack] = useState(false);
   const [reason, setReason] = useState("");
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
-  const [compareOpen, setCompareOpen] = useState(false);
-  const [compareA, setCompareA] = useState<number | "">("");
-  const [compareB, setCompareB] = useState<number | "">("");
 
   const active = models.data?.find((model) => model.active);
   const latest = activations.data?.[0];
@@ -38,11 +36,8 @@ export function ModelsPage() {
   const bestRfId = evaluated
     .filter((m) => m.family === "RANDOM_FOREST" && m.evaluation?.mae != null)
     .sort((a, b) => (a.evaluation!.mae! - b.evaluation!.mae!))[0]?.id ?? null;
-  const bestMaeId = evaluated.filter((m) => m.evaluation?.mae != null).sort((a, b) => a.evaluation!.mae! - b.evaluation!.mae!)[0]?.id ?? null;
-  const bestRmseId = evaluated.filter((m) => m.evaluation?.rmse != null).sort((a, b) => a.evaluation!.rmse! - b.evaluation!.rmse!)[0]?.id ?? null;
-  const bestR2Id = evaluated.filter((m) => m.evaluation?.r2 != null).sort((a, b) => b.evaluation!.r2! - a.evaluation!.r2!)[0]?.id ?? null;
 
-  const deltaNode = (model: ModelSummary, pick: (e: EvaluationSnapshot) => number | null, lowerIsBetter: boolean, digits = 2) => {
+  const deltaNode = (model: ModelSummary, pick: (e: EvaluationSnapshot) => number | null, lowerIsBetter: boolean, digits = 2, versus = false) => {
     if (!active || model.id === active.id || !active.evaluation || !model.evaluation) return null;
     if (active.evaluation.testSetId !== model.evaluation.testSetId) return null;
     const base = pick(active.evaluation);
@@ -52,10 +47,10 @@ export function ModelsPage() {
     if (Math.abs(diff) < 1e-4) return null;
     const better = lowerIsBetter ? diff < 0 : diff > 0;
     const sign = diff > 0 ? "+" : "−";
-    const arrow = diff > 0 ? "▲" : "▼";
     return (
-      <span className={better ? "delta-good" : "delta-bad"} style={{ marginLeft: 6 }} aria-label={`${better ? "tốt hơn" : "kém hơn"} ${Math.abs(diff).toFixed(digits)}`}>
-        {arrow}{sign}{Math.abs(diff).toFixed(digits)}
+      <span className={better ? "delta-good" : "delta-bad"} style={{ display: "block", fontSize: 11 }}
+        aria-label={`${better ? "tốt hơn" : "kém hơn"} ${Math.abs(diff).toFixed(digits)}`}>
+        {sign}{Math.abs(diff).toFixed(digits)}{versus ? ` so với ${active.code}` : ""}
       </span>
     );
   };
@@ -66,6 +61,7 @@ export function ModelsPage() {
   const previousCode = inSync ? latest?.previousCode ?? null : null;
   const expectedActivationId = inSync ? latest?.id ?? 0 : undefined;
   const candidate = models.data?.find((model) => model.id === candidateId) ?? null;
+  const previous = previousCode ? models.data?.find((model) => model.code === previousCode) ?? null : null;
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["models"] });
     void client.invalidateQueries({ queryKey: ["evaluation", "current"] });
@@ -100,16 +96,6 @@ export function ModelsPage() {
     <>
       <div className={css.header}>
         <h1 className="page-title">Phiên bản mô hình</h1>
-        {(models.data?.length ?? 0) >= 2 && (
-          <button type="button" className="btn btn-secondary" onClick={() => {
-            const list = models.data ?? [];
-            setCompareA(active?.id ?? list[0]?.id ?? "");
-            setCompareB(list.find((m) => m.id !== (active?.id ?? list[0]?.id))?.id ?? "");
-            setCompareOpen(true);
-          }}>
-            So sánh 2 phiên bản
-          </button>
-        )}
       </div>
       {successMsg && <Alert tone="ok" title={successMsg} />}
       <ErrorAlert error={models.error ?? activations.error} onRetry={refresh} />
@@ -122,7 +108,7 @@ export function ModelsPage() {
               <span className="badge badge-ok" style={{ fontFamily: "var(--font)" }}>Đang kích hoạt</span>
             </div>
             <span className={css.small}>
-              {algorithmName(active.algorithm)}{inSync && latest ? ` · kích hoạt ${dateTime(latest.performedAt)}` : ""}
+              {algorithmName(active.algorithm)}{inSync && latest ? ` · kích hoạt ${dateTime(latest.performedAt)} bởi ${latest.performedBy}` : ""}
             </span>
           </div>
           {previousCode && (
@@ -157,11 +143,11 @@ export function ModelsPage() {
             {
               header: "Phiên bản",
               cell: (model) => (
-                <span className="row" style={{ gap: 6 }}>
+                <span className="stack" style={{ gap: 2, alignItems: "flex-start" }}>
                   <button type="button" className={`${css.linkButton} ${css.code}`} onClick={() => setDetailModel(model)}>
                     {model.code}
                   </button>
-                  {model.id === bestRfId && !model.active && <span className="badge badge-best">Tốt nhất</span>}
+                  {model.id === bestRfId && !model.active && <span className="badge badge-ok">Tốt nhất</span>}
                 </span>
               ),
             },
@@ -170,28 +156,19 @@ export function ModelsPage() {
             {
               header: "MAE (phút) ↓",
               cell: (model) => (
-                <span className="row" style={{ gap: 4 }}>
-                  <span className="mono">{metric(model.evaluation?.mae)}{deltaNode(model, (e) => e.mae, true, 2)}</span>
-                  {model.id === bestMaeId && <StatusChip variant="best" />}
-                </span>
+                <span className="mono">{metric(model.evaluation?.mae)}{deltaNode(model, (e) => e.mae, true, 2)}</span>
               ),
             },
             {
               header: "RMSE (phút) ↓",
               cell: (model) => (
-                <span className="row" style={{ gap: 4 }}>
-                  <span className="mono">{metric(model.evaluation?.rmse)}{deltaNode(model, (e) => e.rmse, true, 2)}</span>
-                  {model.id === bestRmseId && <StatusChip variant="best" />}
-                </span>
+                <span className="mono">{metric(model.evaluation?.rmse)}{deltaNode(model, (e) => e.rmse, true, 2)}</span>
               ),
             },
             {
               header: "R² ↑",
               cell: (model) => (
-                <span className="row" style={{ gap: 4 }}>
-                  <span className="mono">{metric(model.evaluation?.r2, 3)}{deltaNode(model, (e) => e.r2, false, 3)}</span>
-                  {model.id === bestR2Id && <StatusChip variant="best" />}
-                </span>
+                <span className="mono">{metric(model.evaluation?.r2, 3)}{deltaNode(model, (e) => e.r2, false, 3)}</span>
               ),
             },
             {
@@ -202,16 +179,25 @@ export function ModelsPage() {
           ]}
           card={(model) => (
             <>
-              <div className="spread">
-                <span className={css.code}>{model.code}</span>
+              <div className="spread" style={{ alignItems: "flex-start" }}>
+                <span className="stack" style={{ gap: 2, alignItems: "flex-start" }}>
+                  <button type="button" className={`${css.linkButton} ${css.code}`} onClick={() => setDetailModel(model)}>
+                    {model.code}
+                  </button>
+                  <span className={css.small}>{algorithmName(model.algorithm)}</span>
+                  {model.id === bestRfId && !model.active && <span className="badge badge-ok">Tốt nhất</span>}
+                </span>
                 <span className={`badge ${modelState(model).tone}`}>{modelState(model).label}</span>
               </div>
-              <span className={css.small}>
-                {algorithmName(model.algorithm)} · MAE <span className="mono">{metric(model.evaluation?.mae)}</span>
-                {" · "}RMSE <span className="mono">{metric(model.evaluation?.rmse)}</span>
-                {" · "}R² <span className="mono">{metric(model.evaluation?.r2, 3)}</span>
-              </span>
-              <div>{action(model)}</div>
+              <dl className={`${css.cardFacts} ${css.metricBox}`}>
+                <div><dt>MAE (phút) ↓</dt><dd className="mono">{metric(model.evaluation?.mae)}{deltaNode(model, (e) => e.mae, true, 2, true)}</dd></div>
+                <div><dt>RMSE (phút) ↓</dt><dd className="mono">{metric(model.evaluation?.rmse)}{deltaNode(model, (e) => e.rmse, true, 2, true)}</dd></div>
+                <div><dt>R² ↑</dt><dd className="mono">{metric(model.evaluation?.r2, 3)}{deltaNode(model, (e) => e.r2, false, 3, true)}</dd></div>
+              </dl>
+              <dl className={css.cardFacts}>
+                <div><dt>Bộ test</dt><dd className="mono">{model.evaluation ? testSetName({ code: model.evaluation.testSetCode, version: model.evaluation.testSetVersion }) : "—"}</dd></div>
+              </dl>
+              <div className={css.cardActionSlot}>{action(model)}</div>
             </>
           )}
         />
@@ -235,7 +221,24 @@ export function ModelsPage() {
         ) : <p className={css.small}>Chưa có lần kích hoạt nào.</p>}
       </section>
 
-      {candidate && (
+      {candidate && activate.isError && (
+        // Figma 75-345 "Không kích hoạt được": nothing changed, the active version keeps serving.
+        <Dialog wide title={`Không kích hoạt được ${candidate.code}`}
+          onClose={() => { activate.reset(); setCandidateId(null); setReason(""); }}
+          subtitle={`${trialFailed(activate.error) ? `Chạy thử ${candidate.code} trên dữ liệu mẫu bị lỗi nên chưa kích hoạt. ` : ""}${
+            active ? `${active.code} vẫn đang phục vụ, ` : ""}không có thay đổi nào được áp dụng.`}>
+          <Comparison active={active ?? null} candidate={candidate} currentTestSet={currentTestSet.data ?? null} />
+          <ErrorAlert error={activate.error} />
+          <div className={css.footerActions}>
+            <button type="button" className="btn btn-primary"
+              onClick={() => { activate.reset(); setCandidateId(null); setReason(""); }}>
+              Về danh sách phiên bản
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      {candidate && !activate.isError && (
         <Dialog wide title={`Kích hoạt ${candidate.code}?`} onClose={() => { setCandidateId(null); setReason(""); }}
           subtitle={`Mọi yêu cầu dự đoán sau thời điểm chuyển sẽ dùng ${candidate.code}.`}>
           <Comparison active={active ?? null} candidate={candidate} currentTestSet={currentTestSet.data ?? null} />
@@ -244,22 +247,17 @@ export function ModelsPage() {
             <input className="input" value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder="Ví dụ: MAE giảm 0.35 phút trên bộ test hiện hành" maxLength={300} />
           </label>
-          <p className={css.small}>
-            Hệ thống chạy thử {candidate.code} trên mẫu đầu vào chuẩn trước khi chuyển; nếu lỗi,
-            {active ? ` ${active.code}` : " hệ thống"} tiếp tục phục vụ như cũ.
-          </p>
-          <ErrorAlert error={activate.error} onRetry={() => activate.mutate(
-            { modelId: candidate.id, expectedActivationId, reason },
-            { onSuccess: () => { setSuccessMsg(`Đã kích hoạt phiên bản ${candidate.code}`); setCandidateId(null); setReason(""); } },
-          )} />
+          <Alert tone="info" title={`Hệ thống chạy thử ${candidate.code} trên mẫu đầu vào chuẩn trước khi chuyển. Nếu lỗi, ${
+            active ? active.code : "phiên bản đang dùng"} tiếp tục phục vụ.`} />
           <div className={css.footerActions}>
             <button type="button" className="btn btn-secondary" onClick={() => { setCandidateId(null); setReason(""); }}>Hủy</button>
             <button type="button" className="btn btn-primary" disabled={activate.isPending || !inSync}
+              aria-busy={activate.isPending}
               onClick={() => activate.mutate(
                 { modelId: candidate.id, expectedActivationId, reason },
                 { onSuccess: () => { setSuccessMsg(`Đã kích hoạt phiên bản ${candidate.code}`); setCandidateId(null); setReason(""); } },
               )}>
-              {activate.isPending ? "Đang kích hoạt…" : `Kích hoạt ${candidate.code}`}
+              {activate.isPending ? <><span className="spinner" aria-hidden="true" />Đang kích hoạt…</> : `Kích hoạt ${candidate.code}`}
             </button>
           </div>
         </Dialog>
@@ -267,67 +265,25 @@ export function ModelsPage() {
 
       {detailModel && <ModelDetailDialog model={detailModel} onClose={() => setDetailModel(null)} />}
 
-      {compareOpen && models.data && (
-        <Dialog wide title="So sánh 2 phiên bản mô hình" onClose={() => setCompareOpen(false)}>
-          <div className="grid-auto" style={{ gap: 12 }}>
-            <label className="field">
-              Phiên bản A
-              <select className="select" value={compareA} onChange={(e) => setCompareA(Number(e.target.value))}>
-                {models.data.map((m) => <option key={m.id} value={m.id}>{m.code} ({algorithmName(m.algorithm)})</option>)}
-              </select>
-            </label>
-            <label className="field">
-              Phiên bản B
-              <select className="select" value={compareB} onChange={(e) => setCompareB(Number(e.target.value))}>
-                {models.data.map((m) => <option key={m.id} value={m.id}>{m.code} ({algorithmName(m.algorithm)})</option>)}
-              </select>
-            </label>
-          </div>
-          {(() => {
-            const mA = models.data.find((m) => m.id === compareA) ?? null;
-            const mB = models.data.find((m) => m.id === compareB) ?? null;
-            if (!mA || !mB) return null;
-            return (
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th scope="col">Chỉ số</th>
-                    <th scope="col">{mA.code}</th>
-                    <th scope="col">{mB.code}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr><td>Thuật toán</td><td>{algorithmName(mA.algorithm)}</td><td>{algorithmName(mB.algorithm)}</td></tr>
-                  <tr><td>Phiên bản dữ liệu</td><td className="mono">{mA.dataVersion}</td><td className="mono">{mB.dataVersion}</td></tr>
-                  <tr><td>MAE (phút) ↓</td><td className="mono">{metric(mA.evaluation?.mae)}</td><td className="mono">{metric(mB.evaluation?.mae)}</td></tr>
-                  <tr><td>RMSE (phút) ↓</td><td className="mono">{metric(mA.evaluation?.rmse)}</td><td className="mono">{metric(mB.evaluation?.rmse)}</td></tr>
-                  <tr><td>R² ↑</td><td className="mono">{metric(mA.evaluation?.r2, 3)}</td><td className="mono">{metric(mB.evaluation?.r2, 3)}</td></tr>
-                </tbody>
-              </table>
-            );
-          })()}
-          <div className={css.footerActions}>
-            <button type="button" className="btn btn-secondary" onClick={() => setCompareOpen(false)}>Đóng</button>
-          </div>
-        </Dialog>
-      )}
-
       {rollingBack && (
-        <Dialog danger title={previousCode ? `Khôi phục ${previousCode}?` : "Khôi phục phiên bản trước"}
+        <Dialog wide title={previousCode ? `Khôi phục ${previousCode}?` : "Khôi phục phiên bản trước"}
           onClose={() => { setRollingBack(false); setReason(""); }}
-          subtitle={active && previousCode ? `${active.code} ngừng phục vụ nhưng vẫn được lưu.` : undefined}>
-          <p style={{ fontSize: 14 }}>
-            {previousCode
-              ? `${previousCode} sẽ phục vụ mọi yêu cầu dự đoán sau thời điểm chuyển. Lần khôi phục được ghi vào lịch sử kích hoạt.`
-              : models.isFetching || activations.isFetching
-                ? "Đang tải lại lịch sử kích hoạt…"
-                : "Không còn phiên bản trước để khôi phục."}
-          </p>
+          subtitle={previousCode
+            ? `${previousCode} là phiên bản kích hoạt liền trước. Mọi yêu cầu dự đoán sau thời điểm chuyển sẽ dùng ${previousCode}.`
+            : models.isFetching || activations.isFetching
+              ? "Đang tải lại lịch sử kích hoạt…"
+              : "Không còn phiên bản trước để khôi phục."}>
+          {/* Figma "Khôi phục phiên bản trước": the same metric comparison as activation. */}
+          {previous && <Comparison active={active ?? null} candidate={previous} currentTestSet={currentTestSet.data ?? null} />}
           <label className="field">
             Lý do khôi phục (tùy chọn)
             <input className="input" value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder="Ví dụ: Phát hiện sai số tăng bất thường trên tuyến 01" maxLength={300} />
           </label>
+          {previousCode && (
+            <Alert tone="info" title={`Hệ thống chạy thử ${previousCode} trên mẫu đầu vào chuẩn khi chuyển. Nếu lỗi, ${
+              active ? active.code : "phiên bản đang dùng"} tiếp tục phục vụ.`} />
+          )}
           <ErrorAlert error={rollback.error} onRetry={() => rollback.mutate(
             { expectedActivationId, reason },
             { onSuccess: () => { setSuccessMsg(`Đã khôi phục phiên bản ${previousCode ?? ""}`); setRollingBack(false); setReason(""); } },
@@ -335,11 +291,12 @@ export function ModelsPage() {
           <div className={css.footerActions}>
             <button type="button" className="btn btn-secondary" onClick={() => { setRollingBack(false); setReason(""); }}>Hủy</button>
             <button type="button" className="btn btn-primary" disabled={rollback.isPending || !previousCode}
+              aria-busy={rollback.isPending}
               onClick={() => rollback.mutate(
                 { expectedActivationId, reason },
                 { onSuccess: () => { setSuccessMsg(`Đã khôi phục phiên bản ${previousCode ?? ""}`); setRollingBack(false); setReason(""); } },
               )}>
-              {rollback.isPending ? "Đang khôi phục…" : previousCode ? `Khôi phục ${previousCode}` : "Khôi phục"}
+              {rollback.isPending ? <><span className="spinner" aria-hidden="true" />Đang khôi phục…</> : previousCode ? `Khôi phục ${previousCode}` : "Khôi phục"}
             </button>
           </div>
         </Dialog>
@@ -433,6 +390,7 @@ function Comparison({ active, candidate, currentTestSet }: {
     { label: "RMSE (phút)", pick: (model) => model.evaluation?.rmse, digits: 2 },
     { label: "R²", pick: (model) => model.evaluation?.r2, digits: 3 },
   ];
+  const headStyle = { whiteSpace: "normal", overflowWrap: "anywhere" } as const;
   return (
     <div className="stack" style={{ gap: 8 }}>
       <span className={css.small}>{result ? `Bộ test ${resultSource(result)}` : "Chưa có kết quả đánh giá"}</span>
@@ -444,9 +402,10 @@ function Comparison({ active, candidate, currentTestSet }: {
       <table className="table">
         <thead>
           <tr>
-            <th />
-            {active && sameSet && <th>Đang dùng · {active.code}</th>}
-            <th>Sẽ dùng · {candidate.code}</th>
+            <th>Chỉ số</th>
+            {/* Two lines so long version codes fit a phone (Figma 7-2080). */}
+            {active && sameSet && <th style={headStyle} aria-label={`Đang dùng · ${active.code}`}>Đang dùng<br /><span className="mono">{active.code}</span></th>}
+            <th style={headStyle} aria-label={`Sẽ dùng · ${candidate.code}`}>Sẽ dùng<br /><span className="mono">{candidate.code}</span></th>
           </tr>
         </thead>
         <tbody>
@@ -468,4 +427,9 @@ function Comparison({ active, candidate, currentTestSet }: {
       )}
     </div>
   );
+}
+
+/** The server's trial run on the standard sample failed (as opposed to a stale history or a missing evaluation). */
+function trialFailed(error: unknown) {
+  return error instanceof ApiError && error.errors.some((issue) => issue.field === "model");
 }

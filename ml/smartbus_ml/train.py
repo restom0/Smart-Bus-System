@@ -10,7 +10,7 @@ from sklearn.compose import ColumnTransformer
 from sklearn.ensemble import GradientBoostingRegressor, HistGradientBoostingRegressor, RandomForestRegressor
 from sklearn.inspection import permutation_importance
 from sklearn.kernel_approximation import Nystroem
-from sklearn.linear_model import ElasticNet, LinearRegression, LogisticRegression, Ridge
+from sklearn.linear_model import BayesianRidge, ElasticNet, LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score, roc_auc_score
 from sklearn.neighbors import KNeighborsRegressor
 from sklearn.neural_network import MLPRegressor
@@ -26,6 +26,7 @@ CATALOG = {
     "random_forest": ("RandomForestRegressor", "random_forest"),
     "linear_regression": ("LinearRegression", "baseline"),
     "ridge": ("Ridge", "baseline"),
+    "bayesian_ridge": ("BayesianRidge", "baseline"),
     "elastic_net": ("ElasticNet", "baseline"),
     "decision_tree": ("DecisionTreeRegressor", "baseline"),
     "svr": ("SVR", "baseline"),
@@ -39,6 +40,7 @@ SHORT = {
     "random_forest": "rf",
     "linear_regression": "lr",
     "ridge": "ridge",
+    "bayesian_ridge": "bayes",
     "elastic_net": "enet",
     "decision_tree": "dt",
     "svr": "svr",
@@ -68,6 +70,9 @@ def build(key: str, params: dict, random_state: int):
                                      max_samples=params.get("max_samples"), n_jobs=-1, random_state=random_state)
     if key == "linear_regression":
         return Pipeline([("prep", _nominal_route_preprocessor()), ("lr", LinearRegression())])
+    if key == "bayesian_ridge":
+        # Bayesian linear regression with Gamma priors on weight and noise precision (same preprocessing as LR)
+        return Pipeline([("prep", _nominal_route_preprocessor()), ("bayes", BayesianRidge())])
     if key == "ridge":
         return Pipeline([("prep", _nominal_route_preprocessor()),
                          ("ridge", Ridge(alpha=float(params.get("alpha", 10.0)), random_state=random_state))])

@@ -21,6 +21,7 @@ DEFAULTS: dict[str, Any] = {
     "models": {
         "random_forest": {"n_estimators": 60, "max_depth": 14, "min_samples_leaf": 20, "max_samples": 0.5},
         "linear_regression": {},
+        "bayesian_ridge": {},
         "decision_tree": {"max_depth": 14, "min_samples_leaf": 5},
         "svr": {"C": 10.0, "epsilon": 0.5, "max_samples": 8000},
     },

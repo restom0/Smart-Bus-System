@@ -4,7 +4,8 @@ FROM eclipse-temurin:25-jdk AS build
 WORKDIR /src
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
-RUN chmod +x mvnw && ./mvnw -B -q dependency:go-offline
+# Windows checkouts (core.autocrlf) give mvnw CRLF endings, which /bin/sh cannot run.
+RUN sed -i 's/\r$//' mvnw && chmod +x mvnw && ./mvnw -B -q dependency:go-offline
 COPY src src
 RUN ./mvnw -B -q -DskipTests package \
     && cp target/smart-bus-backend.jar application.jar \

@@ -3,7 +3,15 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { relativeAge } from "../lib/format";
 import { generateDepartureList } from "../pages/admin/RouteScheduleEditorPage";
 import { MapSplit } from "./MapSplit";
-import { formatMapEtaPill } from "./TransitMapView";
+import {
+  CLUSTER_BELOW_ZOOM,
+  clusterCellDeg,
+  DEFAULT_ZOOM,
+  filterStationsInBounds,
+  VIEWPORT_PAD,
+  formatMapEtaPill,
+  MIN_ZOOM,
+} from "./TransitMapView";
 import { Estimate, SourceChip, StatusChip } from "./ui";
 
 describe("Checklist A0/A2/A4/A6/A9 component checks", () => {
@@ -80,5 +88,23 @@ describe("Checklist A0/A2/A4/A6/A9 component checks", () => {
     expect(generateDepartureList("06:00", "05:00", 15)).toEqual([]);
     expect(generateDepartureList("05:00", "06:00", 0)).toEqual([]);
     expect(generateDepartureList("invalid", "06:00", 15)).toEqual([]);
+  });
+
+  it("culls stations to viewport bounds and tightens default zoom aperture", () => {
+    expect(DEFAULT_ZOOM).toBeGreaterThanOrEqual(16);
+    expect(MIN_ZOOM).toBeGreaterThanOrEqual(11);
+    // Zoom 15 must cluster: drawing every station there costs about 760 markers on a desktop viewport.
+    expect(CLUSTER_BELOW_ZOOM).toBe(DEFAULT_ZOOM);
+    expect(VIEWPORT_PAD).toBeLessThanOrEqual(0.1);
+    expect(clusterCellDeg(11)).toBeGreaterThan(clusterCellDeg(12));
+    expect(clusterCellDeg(12)).toBeGreaterThan(clusterCellDeg(13));
+    expect(clusterCellDeg(13)).toBeGreaterThan(clusterCellDeg(14));
+
+    const stations = [
+      { id: 1, name: "Bến Thành", lat: 10.772, lng: 106.698 },
+      { id: 2, name: "Thủ Đức", lat: 10.85, lng: 106.77 },
+    ];
+    const inView = filterStationsInBounds(stations, { south: 10.76, west: 106.69, north: 10.79, east: 106.71 });
+    expect(inView.map((s) => s.id)).toEqual([1]);
   });
 });

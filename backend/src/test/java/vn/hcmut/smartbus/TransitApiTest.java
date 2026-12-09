@@ -23,6 +23,9 @@ class TransitApiTest extends ApiTestSupport {
         // Legacy names mix precomposed and combining accents, so compare on the normalised key.
         assertThat(routes.valueStream().map(r -> TextNormalizer.searchKey(r.get("name").asString())))
                 .allMatch(name -> name.contains("ben thanh"));
+        // Route 01 has stops in both directions ("2 chiều" in the result card).
+        assertThat(routes.valueStream().filter(r -> r.get("code").asString().equals("01")).findFirst())
+                .hasValueSatisfying(r -> assertThat(r.get("directionCount").asInt()).isEqualTo(2));
     }
 
     @Test
@@ -38,6 +41,8 @@ class TransitApiTest extends ApiTestSupport {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(stations.size()).isBetween(1, 20);
         assertThat(TextNormalizer.searchKey(stations.get(0).get("name").asString())).contains("cho lon");
+        // Result cards list the routes passing each station ("Tuyến 01 · 56 · 94").
+        assertThat(stations.valueStream().anyMatch(s -> s.get("routeCodes").size() > 0)).isTrue();
     }
 
     @Test
@@ -51,9 +56,18 @@ class TransitApiTest extends ApiTestSupport {
         assertThat(outbound.get("label").asString()).isEqualTo("Lượt đi");
         assertThat(outbound.get("departures").size()).isGreaterThan(10);
         // wall-clock times from the legacy data, whatever the JVM time zone is
-        assertThat(route.get("operatingStart").asString()).isEqualTo("05:00");
-        assertThat(route.get("operatingEnd").asString()).isEqualTo("20:15");
         assertThat(outbound.get("departures").get(0).asString()).isEqualTo("05:00");
+        // The hours in the header are the span of the timetable shown below it (both directions), not the
+        // route's declared hours, which disagree with the seeded timetable on many legacy routes.
+        String last = directions.valueStream()
+                .map(d -> d.get("departures").get(d.get("departures").size() - 1).asString())
+                .max(String::compareTo).orElseThrow();
+        assertThat(route.get("operatingStart").asString()).isEqualTo("05:00");
+        assertThat(route.get("operatingEnd").asString()).isEqualTo(last);
+        JsonNode found = read(mvc.perform(get("/api/v1/routes").param("q", "01")).andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString());
+        assertThat(found.valueStream().filter(r -> r.get("code").asString().equals("01")).findFirst())
+                .hasValueSatisfying(r -> assertThat(r.get("operatingEnd").asString()).isEqualTo(last));
         JsonNode stops = outbound.get("stops");
         for (int i = 1; i < stops.size(); i++) {
             assertThat(stops.get(i).get("seq").asInt()).isGreaterThan(stops.get(i - 1).get("seq").asInt());
