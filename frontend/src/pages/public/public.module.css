@@ -32,11 +32,11 @@
 
 .selected {
   border: 1px solid var(--line-soft);
-  border-radius: 16px;
-  padding: 18px;
+  border-radius: var(--radius-card);
+  padding: 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .heading {
@@ -83,11 +83,16 @@
 }
 
 .times {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   max-height: 164px;
   overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.times :global(.time-chip) {
+  min-width: 0;
 }
 
 .list {
@@ -131,20 +136,20 @@
 .vehicle {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 12px;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
   background: var(--ground);
   color: var(--ink);
   text-decoration: none;
 }
 
 .vehicleIcon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--accent);
-  color: var(--ink);
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--warning);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -180,18 +185,49 @@
 }
 
 .rail {
+  --dot-center: 11px;
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
 }
 
+.railCard {
+  --dot-center: 25px;
+}
+
+/* One continuous stepper line: each item draws the segment above and below its dot. */
+.railTop,
+.railBottom {
+  position: absolute;
+  left: calc(50% - 1.5px);
+  width: 3px;
+  background: var(--primary);
+}
+
+.railTop {
+  top: 0;
+  height: var(--dot-center);
+}
+
+.railBottom {
+  top: var(--dot-center);
+  bottom: 0;
+}
+
+.railPassed {
+  background: #c5ced8;
+}
+
 .railDot {
+  position: relative;
+  z-index: 1;
   width: 14px;
   height: 14px;
   border-radius: 50%;
   border: 3px solid var(--primary);
   background: #fff;
-  margin-top: 4px;
+  margin-top: calc(var(--dot-center) - 7px);
   flex-shrink: 0;
 }
 
@@ -203,19 +239,10 @@
 .railDotBus {
   width: 22px;
   height: 22px;
+  border-radius: 5px;
   margin-top: 0;
   border-color: var(--ink);
   background: var(--accent);
-}
-
-.railLine {
-  flex: 1;
-  width: 3px;
-  background: var(--primary);
-}
-
-.railLinePassed {
-  background: #c5ced8;
 }
 
 .timelineBody {
@@ -265,4 +292,370 @@
 .passedToggle:hover {
   color: var(--primary-strong);
   border-color: var(--primary);
+}
+
+/* UC-03 vehicle prediction, per Figma frame "UC-03 · Dự đoán Xe 01-07" */
+.freshness {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  background: var(--ground);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.freshness > span .mono {
+  color: var(--ink);
+}
+
+.freshnessStale {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.busHere {
+  padding-top: 2px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warning);
+}
+
+.passedStop {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 14px;
+  color: var(--subtle);
+  font-size: 14px;
+}
+
+.stopCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.stopInfo {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stopName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.stopRef {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stopPill {
+  height: 28px;
+  padding: 0 12px;
+  align-self: center;
+}
+
+.stopEta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+  text-align: right;
+}
+
+.stopEtaMain {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--primary-strong);
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.stopEtaMain b {
+  font-size: 24px;
+  line-height: 28px;
+  font-weight: 700;
+}
+
+.stopEtaTime {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* UC-01 route detail, per Figma frame "UC-01 · Tuyến 01 · Lượt đi" */
+.backPlain {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink);
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.backPlain:hover {
+  background: var(--ground);
+}
+
+.panelCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.panelTitle {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.vehicleLink {
+  color: var(--primary);
+  font-weight: 600;
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* Stop list: numbered circles joined by one continuous line (user request over the Figma frame). */
+.stopList {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stopList li {
+  position: relative;
+}
+
+.stopList li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 13px;
+  top: 22px;
+  height: 100%;
+  width: 2px;
+  background: var(--primary);
+}
+
+.stopLink {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0;
+  color: var(--ink);
+  font-size: 14px;
+  text-decoration: none;
+  min-width: 0;
+}
+
+.stopLink:hover {
+  color: var(--primary-strong);
+}
+
+.stopLink .stopNo {
+  position: relative;
+  z-index: 1;
+  background: var(--surface);
+}
+
+.mapPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px 6px 6px;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* UC-01 / UC-02 search results, per Figma frames "Tìm tuyến" and "Tìm trạm" */
+.resultHeading {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.resultCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.resultCard:hover,
+.resultCard:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.resultName {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.resultMeta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.match {
+  background: none;
+  color: var(--warning);
+  font-weight: 700;
+}
+
+.letter {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.resultCard:hover .letter {
+  background: var(--accent);
+  color: var(--ink);
+}
+
+.emptyCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: var(--radius-control);
+  background: var(--ground);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.emptyCard strong {
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* UC-02 station detail, per Figma frame "UC-02 · Trạm Bến xe Chợ Lớn" */
+.pageTitle {
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 700;
+}
+
+.note {
+  font-size: 11px;
+  color: var(--muted);
+  margin: 0;
+}
+
+.arrivalGroup {
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.arrivalHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--ground);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.arrivalRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.arrivalHead + .arrivalRow {
+  border-top: 0;
+}
+
+a.arrivalRow:hover {
+  background: var(--accent-soft);
+}
+
+.arrivalPlate {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.arrivalAge {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.arrivalAgeStale {
+  font-size: 12px;
+  color: var(--warning);
+}
+
+.arrivalEmpty {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--muted);
 }

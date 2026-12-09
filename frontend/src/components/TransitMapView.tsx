@@ -1,7 +1,7 @@
 import "leaflet/dist/leaflet.css";
 
 import L from "leaflet";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, ZoomControl, useMap } from "react-leaflet";
 
 export interface MapStation {
@@ -40,13 +40,25 @@ export interface TransitMapProps {
   initialCenter?: [number, number];
   initialZoom?: number;
   label: string;
+  /** Show the stop legend at the bottom (Figma: map and station screens). */
+  legend?: boolean;
+  /** Pill at the top-left, e.g. the route and direction (Figma: route screen). */
+  overlay?: ReactNode;
+  /** Centred card over the map, e.g. "Tuyến chưa có dữ liệu lộ trình" (Figma mobile 60-1753). */
+  notice?: { title: string; body: string };
+  /** Search results drawn as lettered markers matching the result list (Figma mobile 4-637). */
+  results?: (MapStation & { letter: string })[];
 }
 
 const HCMC: [number, number] = [10.7769, 106.7009];
-export const DEFAULT_ZOOM = 15;
+// Street-level start: about 210 of the 6,058 stations are drawn at 1440x900 instead of about 760 at zoom 15.
+export const DEFAULT_ZOOM = 16;
 export const MIN_ZOOM = 11;
 const MAX_ZOOM = 19;
-export const CLUSTER_BELOW_ZOOM = 15;
+// Below the default zoom one representative station per grid cell is drawn (plain dot, no cluster bubble).
+export const CLUSTER_BELOW_ZOOM = DEFAULT_ZOOM;
+// Stations just outside the view are drawn too so a short pan shows no gap; kept small to limit drawing.
+export const VIEWPORT_PAD = 0.1;
 const CLUSTER_MIN_VISIBLE = 40;
 const HCMC_BOUNDS: L.LatLngBoundsExpression = [[10.25, 106.25], [11.25, 107.15]];
 const COLORS = { primary: "#0b5fa5", muted: "#4e5d6c", accent: "#f2a33a", ink: "#0f1e2e" };
@@ -85,6 +97,7 @@ const TILE_ATTRIBUTION = (import.meta.env.VITE_MAP_TILE_ATTRIBUTION as string | 
 export function TransitMapView(props: TransitMapProps) {
   // BR-07: base map tiles that fail to load are reported; stations, routes and vehicles are drawn regardless.
   const [tilesFailed, setTilesFailed] = useState(false);
+  const [tileAttempt, setTileAttempt] = useState(0);
   const tileEvents = useMemo(() => ({
     loading: () => setTilesFailed(false),
     tileerror: () => setTilesFailed(true),
@@ -105,20 +118,45 @@ export function TransitMapView(props: TransitMapProps) {
         aria-label={props.label}
       >
         <ZoomControl position="topright" />
-        <TileLayer url={TILE_URL} attribution={TILE_ATTRIBUTION} maxNativeZoom={CUSTOM_TILES ? 19 : 16} maxZoom={19}
+        <TileLayer key={tileAttempt} url={TILE_URL} attribution={TILE_ATTRIBUTION} maxNativeZoom={CUSTOM_TILES ? 19 : 16} maxZoom={19}
           eventHandlers={tileEvents} />
         {LABEL_URL && <TileLayer url={LABEL_URL} maxNativeZoom={16} maxZoom={19} />}
         <Layers {...props} />
       </MapContainer>
-      {tilesFailed && (
-        <div role="status" style={{ position: "absolute", top: 12, left: 12, right: 56, zIndex: 400, padding: "8px 12px",
-          borderRadius: 10, background: "#fff", boxShadow: "var(--shadow-1)", fontSize: 13 }}>
-          Không tải được nền bản đồ. Trạm, lộ trình và xe vẫn hiển thị.
+      {/* BR-07, Figma mobile 75-233: a centred card with a retry; search by name still works. */}
+      {tilesFailed ? (
+        <div role="alert" className="map-notice">
+          <strong className="map-notice-title is-bad">Không tải được bản đồ</strong>
+          <span>Kiểm tra kết nối rồi thử lại. Trong lúc chờ, bạn vẫn tìm được tuyến hoặc trạm theo tên.</span>
+          <button type="button" className="btn btn-primary" onClick={() => { setTilesFailed(false); setTileAttempt((n) => n + 1); }}>
+            Thử lại
+          </button>
+        </div>
+      ) : props.notice && (
+        <div role="status" className="map-notice">
+          <strong className="map-notice-title">{props.notice.title}</strong>
+          <span>{props.notice.body}</span>
         </div>
       )}
-      <Legend />
+      {props.overlay && !tilesFailed && (
+        <div style={{ position: "absolute", left: 12, top: 12, zIndex: 400, maxWidth: "calc(100% - 72px)" }}>
+          {props.overlay}
+        </div>
+      )}
+      {props.legend !== false && <Legend />}
     </div>
   );
+}
+
+/**
+ * Phones show the side panel as a bottom sheet over the map (MapSplit, `section[data-snap]`), and the map can run past
+ * the bottom of the screen; views leave room for both so the route or station stays in sight.
+ */
+function sheetInset(container: HTMLElement): number {
+  if (typeof window === "undefined" || !window.matchMedia("(max-width: 767px)").matches) return 0;
+  const sheet = container.ownerDocument.querySelector<HTMLElement>("section[data-snap]");
+  const visibleBottom = Math.min(window.innerHeight, sheet ? sheet.getBoundingClientRect().top : window.innerHeight);
+  return Math.max(0, Math.round(container.getBoundingClientRect().bottom - visibleBottom));
 }
 
 /** Escape untrusted text into a plain DOM text node so Leaflet never interprets station names as HTML. */
@@ -146,18 +184,7 @@ function vehicleDivIcon(stale: boolean, etaLabel?: string | null): L.DivIcon {
   });
 }
 
-function clusterDivIcon(count: number): L.DivIcon {
-  const size = count >= 100 ? 38 : count >= 20 ? 34 : 30;
-  return L.divIcon({
-    className: "",
-    iconSize: [size, size],
-    iconAnchor: [size / 2, size / 2],
-    html: `<span style="display:flex;align-items:center;justify-content:center;width:${size}px;height:${size}px;border-radius:50%;
-      background:${COLORS.primary};color:#fff;font-size:12px;font-weight:700;border:2px solid #fff;box-shadow:0 2px 6px rgba(15,30,46,.28)">${count}</span>`,
-  });
-}
-
-function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSelectStation, onSelectVehicle }: TransitMapProps) {
+function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSelectStation, onSelectVehicle, results }: TransitMapProps) {
   const map = useMap();
   const renderer = useMemo(() => L.canvas({ padding: 0.5 }), []);
   // Latest click handlers and lookup tables, so selection or refetch never rebuilds all station markers.
@@ -176,7 +203,7 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     const size = map.getSize();
     const zoom = map.getZoom();
     if (size.x <= 0 || size.y <= 0) return { zoom, bounds: null };
-    const b = map.getBounds().pad(0.25);
+    const b = map.getBounds().pad(VIEWPORT_PAD);
     return {
       zoom,
       bounds: { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() },
@@ -222,43 +249,32 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     if (!stations?.length || !viewport.bounds) return;
     const routeIds = new Set(routeStops?.map((s) => s.id));
     const layer = L.layerGroup();
-    const visibleStations = filterStationsInBounds(stations, viewport.bounds).filter((s) => !routeIds.has(s.id));
-    // Cluster visible stations into grid cells at wider zoom (< 15) to keep rendering fast and readable (A2).
-    if (viewport.zoom < CLUSTER_BELOW_ZOOM && visibleStations.length > CLUSTER_MIN_VISIBLE) {
+    let visibleStations = filterStationsInBounds(stations, viewport.bounds).filter((s) => !routeIds.has(s.id));
+    // Figma 2-14: with a route drawn and the map zoomed out to it, only the stops next to the route stay as plain
+    // "Trạm khác" dots, so the route reads clearly instead of sitting under numbered clusters.
+    if (routeStops?.length && viewport.zoom < CLUSTER_BELOW_ZOOM) {
+      const near = 0.0025;
+      visibleStations = visibleStations.filter((s) =>
+        routeStops.some((r) => Math.abs(r.lat - s.lat) < near && Math.abs(r.lng - s.lng) < near));
+    }
+    // A2 (user choice 09/12/2026): below the default zoom, keep one station per grid cell so the map stays readable and
+    // the marker count bounded. Figma draws stations as plain dots, so the representative is an ordinary station dot.
+    if (!routeStops?.length && viewport.zoom < CLUSTER_BELOW_ZOOM && visibleStations.length > CLUSTER_MIN_VISIBLE) {
       const cellDeg = clusterCellDeg(viewport.zoom);
-      const buckets = new Map<string, MapStation[]>();
+      const cells = new Map<string, MapStation>();
       for (const s of visibleStations) {
         const key = `${Math.floor(s.lat / cellDeg)}:${Math.floor(s.lng / cellDeg)}`;
-        const list = buckets.get(key);
-        if (list) list.push(s);
-        else buckets.set(key, [s]);
+        if (!cells.has(key)) cells.set(key, s);
       }
-      for (const group of buckets.values()) {
-        if (group.length === 1) {
-          const station = group[0];
-          L.circleMarker([station.lat, station.lng], {
-            renderer, radius: 4, color: COLORS.muted, weight: 2, fillColor: "#fff", fillOpacity: 1,
-          })
-            .bindTooltip(safeTooltipContent(station.name))
-            .on("click", () => handlers.current.onSelectStation?.(station.id))
-            .addTo(layer);
-        } else {
-          const lat = group.reduce((a, s) => a + s.lat, 0) / group.length;
-          const lng = group.reduce((a, s) => a + s.lng, 0) / group.length;
-          L.marker([lat, lng], { icon: clusterDivIcon(group.length), title: `${group.length} trạm` })
-            .on("click", () => map.setView([lat, lng], Math.min(16, viewport.zoom + 2), { animate: !prefersReducedMotion() }))
-            .addTo(layer);
-        }
-      }
-    } else {
-      for (const station of visibleStations) {
-        L.circleMarker([station.lat, station.lng], {
-          renderer, radius: 4, color: COLORS.muted, weight: 2, fillColor: "#fff", fillOpacity: 1,
-        })
-          .bindTooltip(safeTooltipContent(station.name))
-          .on("click", () => handlers.current.onSelectStation?.(station.id))
-          .addTo(layer);
-      }
+      visibleStations = [...cells.values()];
+    }
+    for (const station of visibleStations) {
+      L.circleMarker([station.lat, station.lng], {
+        renderer, radius: 4, color: COLORS.muted, weight: 2, fillColor: "#fff", fillOpacity: 1,
+      })
+        .bindTooltip(safeTooltipContent(station.name))
+        .on("click", () => handlers.current.onSelectStation?.(station.id))
+        .addTo(layer);
     }
     layer.addTo(map);
     return () => {
@@ -288,8 +304,48 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
   // Frame the route only when its geometry changes, not on every live refresh.
   useEffect(() => {
     if (!path || path.length < 2) return;
-    showWhenSized(() => map.fitBounds(L.latLngBounds(path), { padding: [32, 32], maxZoom: 16, animate: !prefersReducedMotion() }));
+    showWhenSized(() => map.fitBounds(L.latLngBounds(path), {
+      // Top: route label overlay; right: a station name label; bottom: the map legend and the phone sheet.
+      paddingTopLeft: [32, 80], paddingBottomRight: [Math.min(140, map.getSize().x / 4), 80 + sheetInset(map.getContainer())], maxZoom: 16,
+      animate: !prefersReducedMotion(),
+    }));
   }, [map, path, showWhenSized]);
+
+  // Figma 4-637: search results carry the letter of their row in the list; the view frames the first results.
+  const resultKey = results?.map((r) => r.id).join(",") ?? "";
+  useEffect(() => {
+    if (!results?.length) return;
+    const layer = L.layerGroup();
+    for (const result of results) {
+      L.marker([result.lat, result.lng], {
+        title: `${result.letter}: ${result.name}`,
+        zIndexOffset: 500,
+        icon: L.divIcon({
+          className: "",
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+          html: `<span style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:#fff;border:2px solid ${COLORS.primary};color:${COLORS.primary};font:700 11px/1 Inter,system-ui,sans-serif">${escapeHtml(result.letter)}</span>`,
+        }),
+      })
+        .on("click", () => handlers.current.onSelectStation?.(result.id))
+        .addTo(layer);
+    }
+    layer.addTo(map);
+    return () => {
+      layer.remove();
+    };
+  }, [map, results]);
+
+  useEffect(() => {
+    if (!results?.length) return;
+    const first = results.slice(0, 8);
+    showWhenSized(() => map.fitBounds(L.latLngBounds(first.map((r) => [r.lat, r.lng] as [number, number])), {
+      paddingTopLeft: [32, 32], paddingBottomRight: [32, 40 + sheetInset(map.getContainer())], maxZoom: 16,
+      animate: !prefersReducedMotion(),
+    }));
+    // Reframe only when the result set changes, not on every refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, resultKey, showWhenSized]);
 
   const centeredSelection = useRef<number | null>(null);
   useEffect(() => {
@@ -302,11 +358,17 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     const marker = L.circleMarker([station.lat, station.lng], {
       renderer, radius: 9, color: COLORS.ink, weight: 3, fillColor: COLORS.accent, fillOpacity: 1,
     })
-      .bindTooltip(safeTooltipContent(station.name), { permanent: true, direction: "right", offset: [10, 0] })
+      // "auto" flips the label to the left on the right half of the map so long names are not cut at the edge.
+      .bindTooltip(safeTooltipContent(station.name), { permanent: true, direction: "auto", offset: [10, 0] })
       .addTo(map);
     if (centeredSelection.current !== selectedStationId && !lookupRef.current.hasPath) {
       centeredSelection.current = selectedStationId;
-      showWhenSized(() => map.setView([station.lat, station.lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() }));
+      showWhenSized(() => {
+        const zoom = Math.max(map.getZoom(), 15);
+        // Keep the station in the part of the map the phone bottom sheet does not cover.
+        const center = map.unproject(map.project([station.lat, station.lng], zoom).add([0, sheetInset(map.getContainer()) / 2]), zoom);
+        map.setView(center, zoom, { animate: !prefersReducedMotion() });
+      });
     }
     return () => {
       marker.remove();
@@ -427,9 +489,10 @@ function Legend() {
       display: "inline-block" }} />
   );
   return (
-    <div style={{ position: "absolute", left: 12, top: 12, zIndex: 400, display: "flex", flexWrap: "wrap", gap: "6px 14px",
+    <div style={{ position: "absolute", left: "50%", bottom: 24, transform: "translateX(-50%)", zIndex: 400, display: "flex",
+      flexWrap: "wrap", justifyContent: "center", gap: "6px 14px",
       alignItems: "center", padding: "8px 12px", borderRadius: 12, background: "rgba(255, 255, 255, 0.94)",
-      boxShadow: "var(--shadow-1)", fontSize: 12, pointerEvents: "none", maxWidth: "calc(100% - 72px)" }}>
+      boxShadow: "var(--shadow-1)", fontSize: 12, pointerEvents: "none", maxWidth: "calc(100% - 24px)" }}>
       <span className="row" style={{ gap: 6 }}>{dot(COLORS.primary)}Trạm trên tuyến chọn</span>
       <span className="row" style={{ gap: 6 }}>{dot(COLORS.muted)}Trạm khác</span>
       <span className="row" style={{ gap: 6 }}>{dot(COLORS.ink, COLORS.accent, 14)}Đang chọn</span>

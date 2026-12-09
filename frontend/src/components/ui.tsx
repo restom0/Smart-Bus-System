@@ -1,7 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { ApiError } from "../lib/api";
-import type { PositionSource } from "../lib/types";
 import { Icon, type IconName } from "./Icon";
 
 export function Spinner({ label = "Đang tải" }: { label?: string }) {
@@ -89,13 +88,6 @@ export function ErrorAlert({ error, onRetry }: { error: unknown; onRetry?: () =>
 
 export function RouteBadge({ code, small }: { code: string; small?: boolean }) {
   return <span className={`route-badge${small ? " sm" : ""}`}>{code}</span>;
-}
-
-export function PositionSourceBadge({ source }: { source: PositionSource | undefined }) {
-  const label = source === "SIMULATED" ? "Dữ liệu mô phỏng"
-    : source === "REPLAY" ? "Dữ liệu phát lại"
-    : source === "LIVE" ? "GPS trực tiếp" : "Chưa xác minh nguồn";
-  return <span className={`badge ${source === "LIVE" ? "badge-muted" : "badge-warn"}`}>{label}</span>;
 }
 
 /** Minutes, "Xe sắp đến" or "Chưa thể dự đoán" (BR-03, BR-05, BR-06, BR-09). */
@@ -366,7 +358,7 @@ export function DataView<T>({ rows, columns, card, rowKey, rowClass, empty, comp
       </table>
       <div className="card-list">
         {rows.map((row) => (
-          <div key={rowKey(row)} className="card card-tight">{card(row)}</div>
+          <div key={rowKey(row)} className={`card card-tight${rowClass?.(row) ? ` ${rowClass(row)}` : ""}`}>{card(row)}</div>
         ))}
       </div>
     </div>

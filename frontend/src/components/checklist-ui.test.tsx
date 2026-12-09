@@ -8,6 +8,7 @@ import {
   clusterCellDeg,
   DEFAULT_ZOOM,
   filterStationsInBounds,
+  VIEWPORT_PAD,
   formatMapEtaPill,
   MIN_ZOOM,
 } from "./TransitMapView";
@@ -90,9 +91,11 @@ describe("Checklist A0/A2/A4/A6/A9 component checks", () => {
   });
 
   it("culls stations to viewport bounds and tightens default zoom aperture", () => {
-    expect(DEFAULT_ZOOM).toBeGreaterThanOrEqual(15);
+    expect(DEFAULT_ZOOM).toBeGreaterThanOrEqual(16);
     expect(MIN_ZOOM).toBeGreaterThanOrEqual(11);
-    expect(CLUSTER_BELOW_ZOOM).toBe(15);
+    // Zoom 15 must cluster: drawing every station there costs about 760 markers on a desktop viewport.
+    expect(CLUSTER_BELOW_ZOOM).toBe(DEFAULT_ZOOM);
+    expect(VIEWPORT_PAD).toBeLessThanOrEqual(0.1);
     expect(clusterCellDeg(11)).toBeGreaterThan(clusterCellDeg(12));
     expect(clusterCellDeg(12)).toBeGreaterThan(clusterCellDeg(13));
     expect(clusterCellDeg(13)).toBeGreaterThan(clusterCellDeg(14));

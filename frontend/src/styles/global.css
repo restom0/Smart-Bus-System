@@ -56,6 +56,9 @@ body {
   font-family: var(--font);
   font-size: 14px;
   line-height: 1.5;
+  /* Wrap whole words onto the next line instead of overlapping or splitting them. */
+  word-break: normal;
+  overflow-wrap: break-word;
   -webkit-font-smoothing: antialiased;
   scrollbar-width: thin;
 }
@@ -516,6 +519,11 @@ textarea {
   gap: 12px;
 }
 
+.card-list > .card.is-selected {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
 @container (max-width: 899px) {
   .data-view:not(.compact) .table {
     display: none;
@@ -561,7 +569,7 @@ textarea {
   font-family: var(--mono);
   font-size: 14px;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .empty {
@@ -873,5 +881,54 @@ textarea {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Keep codes such as plates (50F-011.77, SIM-01-D13) on one line; the whole code moves down instead. */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* Centred notice over the map (Figma BR-07 75-233, route without path 60-1753). */
+.map-notice {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 450;
+  width: min(320px, calc(100% - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: var(--shadow-1);
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.map-notice .btn {
+  margin-top: 6px;
+}
+
+.map-notice-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.map-notice-title.is-bad {
+  color: var(--danger);
+}
+
+/* Phones: keep the card in the strip of map above the bottom sheet (default 47dvh). */
+@media (max-width: 767px) {
+  .map-notice {
+    top: auto;
+    bottom: calc(47dvh + 16px);
+    transform: translateX(-50%);
   }
 }

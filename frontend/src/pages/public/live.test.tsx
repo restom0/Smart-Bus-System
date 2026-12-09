@@ -43,22 +43,22 @@ it("counts down cached ETA offline, hides expired predictions, and recovers when
   const router = createMemoryRouter([{ path: "/stations/:stationId", element: <StationDetailPage /> }],
     { initialEntries: ["/stations/3"] });
   const view = render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
-  expect(screen.getByText("Đến 00:01")).toBeInTheDocument();
-  expect(screen.getByText("Dữ liệu mô phỏng")).toBeInTheDocument();
+  expect(screen.getByText("00:01")).toBeInTheDocument();
+  expect(screen.queryByText("Dữ liệu mô phỏng")).not.toBeInTheDocument();
   expect(screen.getByText("Dự đoán")).toBeInTheDocument();
 
   await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
   expect(screen.getByText("Không kết nối được máy chủ")).toBeInTheDocument();
+  // Figma UC-02: an arriving vehicle shows only the "Xe sắp đến" pill.
   expect(screen.getByText("Xe sắp đến")).toBeInTheDocument();
-  expect(screen.getByText("Dự đoán")).toBeInTheDocument();
-  expect(screen.getByText("Đến 00:01")).toBeInTheDocument();
+  expect(screen.queryByText("00:01")).not.toBeInTheDocument();
 
   // A background tab can resume without any interval having fired in the meantime.
   vi.setSystemTime(start + 121_000);
   act(() => { document.dispatchEvent(new Event("visibilitychange")); });
   expect(screen.getByText("Dữ liệu xe chưa cập nhật")).toBeInTheDocument();
   expect(screen.queryByText("Xe sắp đến")).not.toBeInTheDocument();
-  expect(screen.queryByText("Đến 00:01")).not.toBeInTheDocument();
+  expect(screen.queryByText("00:01")).not.toBeInTheDocument();
   expect(screen.queryByText("Dự đoán")).not.toBeInTheDocument();
 
   const updated = structuredClone(payload);
@@ -69,7 +69,6 @@ it("counts down cached ETA offline, hides expired predictions, and recovers when
   await act(async () => { client.setQueryData(["station-arrivals", 3], updated); await vi.advanceTimersByTimeAsync(1); });
   expect(screen.queryByText("Dữ liệu xe chưa cập nhật")).not.toBeInTheDocument();
   expect(screen.getByText("5")).toBeInTheDocument();
-  expect(screen.getByText("GPS trực tiếp")).toBeInTheDocument();
   expect(screen.queryByText("Dữ liệu mô phỏng")).not.toBeInTheDocument();
   view.unmount();
   client.clear();

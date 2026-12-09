@@ -1,14 +1,15 @@
-import { useDeferredValue, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 
 import { Icon } from "../../components/Icon";
 import {
   Alert, DataView, EmptyState, ErrorAlert, RouteBadge, SearchField, Spinner, StatusBadge, usePageTitle,
 } from "../../components/ui";
-import { useAdminRoutes, useAdminStations, useImportStations } from "../../lib/adminQueries";
+import { useAdminRoutes, useAdminStations } from "../../lib/adminQueries";
 import { dateTime } from "../../lib/format";
-import type { AdminRouteRow, AdminStationRow, RecordStatus } from "../../lib/types";
+import type { AdminDirectionSummary, AdminRouteRow, AdminStationRow, RecordStatus } from "../../lib/types";
 import css from "../console.module.css";
+import { CardAction, CardFacts } from "./cards";
 
 type Tab = "routes" | "stations" | "stops" | "schedules";
 type SortDir = "asc" | "desc";
@@ -26,7 +27,8 @@ const TABS: { id: Tab; label: string }[] = [
 export function DataPage() {
   usePageTitle("Dữ liệu xe buýt");
   const [params, setParams] = useSearchParams();
-  const saved = (useLocation().state as { saved?: string } | null)?.saved;
+  const savedState = useLocation().state as { saved?: string; created?: boolean } | null;
+  const saved = savedState?.saved;
   const tab = TABS.find((item) => item.id === params.get("tab"))?.id ?? "routes";
   return (
     <>
@@ -35,8 +37,21 @@ export function DataPage() {
         {tab === "routes" && (
           <Link to="/admin/routes/new" className="btn btn-primary"><Icon name="plus" />Thêm tuyến</Link>
         )}
+        {tab === "stations" && (
+          <Link to="/admin/stations/new" className="btn btn-primary"><Icon name="plus" />Thêm trạm</Link>
+        )}
+        {tab === "stops" && (
+          <Link to="/admin/stops/new" className="btn btn-primary"><Icon name="plus" />Thêm lộ trình</Link>
+        )}
+        {tab === "schedules" && (
+          <Link to="/admin/schedules/new" className="btn btn-primary"><Icon name="plus" />Thêm lịch chạy</Link>
+        )}
       </div>
-      {saved && <Alert tone="ok" title={`Đã lưu tuyến ${saved}`}>Hành khách thấy dữ liệu mới ngay khi tra cứu.</Alert>}
+      {saved && (savedState?.created ? (
+        <Alert tone="info" title={`Đã thêm tuyến ${saved}`}>
+          Tuyến chưa có lộ trình và lịch chạy. Hãy thêm lộ trình ở tab “Lộ trình theo chiều”, rồi thêm lịch chạy.
+        </Alert>
+      ) : <Alert tone="ok" title={`Đã lưu tuyến ${saved}`}>Hành khách thấy dữ liệu mới ngay khi tra cứu.</Alert>)}
       <div className={css.tabs} role="tablist" aria-label="Loại dữ liệu">
         {TABS.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={item.id === tab}
@@ -122,8 +137,9 @@ function RoutesTab() {
 
   const actions = (route: AdminRouteRow) => (
     <span className={css.actions}>
-      <Link to={`/admin/routes/${route.id}`} className={css.linkButton}>Sửa</Link>
-      <Link to={`/routes/${route.id}`} className={css.linkButton}>Xem</Link>
+      <Link to={`/admin/routes/${route.id}`} className={css.linkButton}>
+        {route.status === "ACTIVE" ? "Sửa" : "Xem"}
+      </Link>
     </span>
   );
 
@@ -155,14 +171,14 @@ function RoutesTab() {
               {
                 header: (
                   <button type="button" className={css.linkButton} style={{ color: "inherit" }} onClick={() => toggleSort("name")}>
-                    Tên {sortBy === "name" ? (sortDir === "asc" ? "↑" : "↓") : ""}
+                    Tên tuyến {sortBy === "name" ? (sortDir === "asc" ? "↑" : "↓") : ""}
                   </button>
                 ),
                 ariaSort: ariaSort("name"),
                 cell: (route) => route.name,
               },
               {
-                header: "Trạm đi/về",
+                header: "Trạm đi / về",
                 cell: (route) => <span className="mono">{route.outboundStops} / {route.inboundStops}</span>,
               },
               { header: "Trạng thái", cell: (route) => <StatusBadge active={route.status === "ACTIVE"} /> },
@@ -179,15 +195,15 @@ function RoutesTab() {
             ]}
             card={(route) => (
               <>
-                <div className="spread">
-                  <span className="row"><RouteBadge code={route.code} small /><strong>{route.name}</strong></span>
-                  <StatusBadge active={route.status === "ACTIVE"} />
-                </div>
-                <div className={css.small}>
-                  Trạm đi/về <span className="mono">{route.outboundStops} / {route.inboundStops}</span>
-                  {" · "}Cập nhật <span className="mono">{dateTime(route.updatedAt)}</span>
-                </div>
-                {actions(route)}
+                <span className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
+                  <RouteBadge code={route.code} small />
+                  <span className="stack" style={{ gap: 4, minWidth: 0 }}>
+                    <strong>{route.name}</strong>
+                    <span><StatusBadge active={route.status === "ACTIVE"} /></span>
+                  </span>
+                </span>
+                <CardFacts facts={[["Trạm đi / về", `${route.outboundStops} / ${route.inboundStops}`], ["Cập nhật", dateTime(route.updatedAt)]]} />
+                <CardAction to={`/admin/routes/${route.id}`} active={route.status === "ACTIVE"} />
               </>
             )}
           />
@@ -199,14 +215,11 @@ function RoutesTab() {
 }
 
 function StationsTab() {
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<RecordStatus | "">("");
   const [sortBy, setSortBy] = useState<"code" | "name">("code");
   const [sortDir, setSortDir] = useState<SortDir>("asc");
   const [page, setPage] = useState(0);
-  const stations = useAdminStations(useDeferredValue(query));
-  const importStations = useImportStations();
-  const fileInput = useRef<HTMLInputElement>(null);
+  // Figma 64-7042: the stations tab is a plain list (no search or filter); every station is paged here.
+  const stations = useAdminStations("");
 
   const toggleSort = (field: "code" | "name") => {
     if (sortBy === field) setSortDir((d) => (d === "asc" ? "desc" : "asc"));
@@ -218,65 +231,31 @@ function StationsTab() {
   };
 
   const rows = useMemo(() => {
-    const filtered = (stations.data ?? []).filter((station) => !status || station.status === status);
+    const filtered = stations.data ?? [];
     const mult = sortDir === "asc" ? 1 : -1;
     return [...filtered].sort((a, b) =>
       sortBy === "name"
         ? a.name.localeCompare(b.name, "vi") * mult
         : a.code.localeCompare(b.code, "vi", { numeric: true }) * mult,
     );
-  }, [stations.data, status, sortBy, sortDir]);
+  }, [stations.data, sortBy, sortDir]);
 
   const pageRows = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
   const ariaSort = (field: "code" | "name"): "ascending" | "descending" | "none" =>
     sortBy === field ? (sortDir === "asc" ? "ascending" : "descending") : "none";
 
-  const onFile = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) importStations.mutate(file);
-    event.target.value = "";
-  };
 
   const actions = (station: AdminStationRow) => (
     <span className={css.actions}>
-      <Link to={`/admin/stations/${station.id}`} className={css.linkButton}>Sửa</Link>
-      <Link to={`/stations/${station.id}`} className={css.linkButton}>Xem</Link>
+      <Link to={`/admin/stations/${station.id}`} className={css.linkButton}>
+        {station.status === "ACTIVE" ? "Sửa" : "Xem"}
+      </Link>
     </span>
   );
 
-  const imported = importStations.data;
   return (
     <>
-      <div className="spread">
-        <div className={css.toolbar} style={{ flex: "1 1 480px" }}>
-          <SearchField label="Tìm trạm" placeholder="Tìm mã, tên hoặc địa chỉ trạm" value={query} onChange={(v) => { setQuery(v); setPage(0); }} />
-          <StatusFilter value={status} onChange={(v) => { setStatus(v); setPage(0); }} />
-        </div>
-        <div className="row">
-          <input ref={fileInput} type="file" accept=".csv,text/csv" hidden onChange={onFile} />
-          <button type="button" className="btn btn-secondary" disabled={importStations.isPending}
-            onClick={() => fileInput.current?.click()}>
-            <Icon name="upload" />{importStations.isPending ? "Đang nhập…" : "Nhập trạm từ CSV"}
-          </button>
-          <Link to="/admin/stations/new" className="btn btn-primary">
-            <Icon name="plus" />Thêm trạm
-          </Link>
-        </div>
-      </div>
-      <p className={css.small}>File CSV trạm gồm các cột code (mã trạm, không trùng), name, address, lat, lng.</p>
-      {imported && (
-        <Alert tone={imported.status === "FAILED" ? "bad" : imported.errorCount > 0 ? "warn" : "ok"}
-          title={imported.status === "FAILED" ? "Không nhập được file trạm"
-            : `Đã nhận ${imported.receivedCount} dòng từ ${imported.source}`}>
-          {imported.errorCount > 0 ? (
-            <>
-              {imported.errorCount} bản ghi lỗi không được đưa vào dữ liệu tra cứu.{" "}
-              <Link to={`/admin/imports?id=${imported.id}`}>Xem chi tiết lỗi</Link>
-            </>
-          ) : "Mọi dòng hợp lệ đã được thêm."}
-        </Alert>
-      )}
-      <ErrorAlert error={stations.error ?? importStations.error} onRetry={() => void stations.refetch()} />
+      <ErrorAlert error={stations.error} onRetry={() => void stations.refetch()} />
       {stations.isPending ? <Spinner /> : (
         <>
           <DataView
@@ -302,42 +281,29 @@ function StationsTab() {
                   </button>
                 ),
                 ariaSort: ariaSort("name"),
-                cell: (station) => (
-                  <span className="stack" style={{ gap: 2 }}>
-                    {station.name}
-                    {station.address && <span className={css.small}>{station.address}</span>}
-                  </span>
-                ),
+                cell: (station) => <span title={station.address ?? undefined}>{station.name}</span>,
               },
               { header: "Tuyến đi qua", cell: (station) => <RouteCodes codes={station.routeCodes} limit={6} /> },
-              {
-                header: "Tọa độ",
-                cell: (station) => <span className={`mono ${css.small}`}>{station.lat.toFixed(5)}, {station.lng.toFixed(5)}</span>,
-              },
               { header: "Trạng thái", cell: (station) => <StatusBadge active={station.status === "ACTIVE"} /> },
               { header: "Thao tác", align: "right", cell: actions },
             ]}
             card={(station) => (
               <>
-                <div className="spread">
-                  <strong>{station.name}</strong>
+                <div className="spread" style={{ alignItems: "flex-start" }}>
+                  <span className="stack" style={{ gap: 2 }}>
+                    <strong>{station.name}</strong>
+                    <span className={`mono ${css.small}`}>{station.code}</span>
+                  </span>
                   <StatusBadge active={station.status === "ACTIVE"} />
                 </div>
-                <div className={css.small}>
-                  <span className="mono">{station.code}</span>{station.address ? ` · ${station.address}` : ""}
-                </div>
-                <div className={css.small}>
-                  Tuyến đi qua: <RouteCodes codes={station.routeCodes} />
-                </div>
-                <div className={`mono ${css.small}`}>{station.lat.toFixed(5)}, {station.lng.toFixed(5)}</div>
-                {actions(station)}
+                <CardFacts facts={[["Tuyến đi qua", <RouteCodes key="c" codes={station.routeCodes} />]]} />
+                <CardAction to={`/admin/stations/${station.id}`} active={station.status === "ACTIVE"} />
               </>
             )}
           />
           <Pagination page={page} total={rows.length} onChange={setPage} />
         </>
       )}
-      {(stations.data?.length ?? 0) >= 200 && <p className={css.small}>Hiển thị 200 trạm đầu tiên. Nhập tên trạm để tìm chính xác.</p>}
     </>
   );
 }
@@ -361,57 +327,89 @@ function RouteCodes({ codes, limit }: { codes: string[]; limit?: number }) {
 }
 
 /** List table of routes for Lộ trình theo chiều and Lịch chạy tabs, linking to dedicated direction editors (A4). */
+interface DirectionRow {
+  key: string;
+  route: AdminRouteRow;
+  summary: AdminDirectionSummary;
+}
+
+/** Figma "Lộ trình theo chiều" / "Lịch chạy": one row per route and direction. */
 function RouteDataTab({ mode }: { mode: "stops" | "schedules" }) {
   const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<RecordStatus | "">("");
+  const [page, setPage] = useState(0);
   const routes = useAdminRoutes(useDeferredValue(query));
-  const rows = routes.data ?? [];
   const segment = mode === "stops" ? "stops" : "schedules";
-  const label = mode === "stops" ? "lộ trình" : "lịch chạy";
+  const rows = useMemo<DirectionRow[]>(() => (routes.data ?? [])
+    .filter((route) => !status || route.status === status)
+    .flatMap((route) => (route.directions ?? [])
+      .filter((summary) => (mode === "stops" ? summary.stopCount > 0 : summary.departureCount > 0))
+      .map((summary) => ({ key: `${route.id}-${summary.direction}`, route, summary }))), [routes.data, status, mode]);
+  const pageRows = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+
+  const action = (row: DirectionRow) => (
+    <span className={css.actions}>
+      <Link to={`/admin/routes/${row.route.id}/${segment}/${row.summary.direction}`} className={css.linkButton}>
+        {row.route.status === "ACTIVE" ? "Sửa" : "Xem"}
+      </Link>
+    </span>
+  );
+  const chieu = (row: DirectionRow) => (mode === "stops"
+    ? `${row.summary.label} · ${row.summary.firstStop ?? "—"} → ${row.summary.lastStop ?? "—"}`
+    : `${row.summary.label} · Mọi ngày`);
+  const hours = (row: DirectionRow) => `${row.summary.firstDeparture ?? "—"} – ${row.summary.lastDeparture ?? "—"}`;
+  const trips = (row: DirectionRow) => `${row.summary.departureCount} chuyến`
+    + (row.summary.headwayMinutes != null ? ` · ${row.summary.headwayMinutes} phút` : "");
 
   return (
     <>
       <div className={css.toolbar}>
-        <SearchField label="Tìm tuyến" placeholder={`Tìm tuyến để sửa ${label}`} value={query} onChange={setQuery} />
+        <SearchField label="Tìm tuyến" placeholder={mode === "stops" ? "Tìm theo tuyến hoặc trạm" : "Tìm theo tuyến"}
+          value={query} onChange={(v) => { setQuery(v); setPage(0); }} />
+        <StatusFilter value={status} onChange={(v) => { setStatus(v); setPage(0); }} />
       </div>
       <ErrorAlert error={routes.error} onRetry={() => void routes.refetch()} />
       {routes.isPending ? <Spinner /> : (
-        <DataView
-          caption={mode === "stops" ? "Danh sách lộ trình theo chiều" : "Danh sách lịch chạy theo chiều"}
-          rows={rows}
-          rowKey={(route) => route.id}
-          empty={<EmptyState icon="route" title="Không có tuyến phù hợp" />}
-          columns={[
-            { header: "Mã tuyến", width: "110px", cell: (route) => <span className={css.code}>{route.code}</span> },
-            { header: "Tên tuyến", cell: (route) => route.name },
-            {
-              header: "Trạm đi/về",
-              cell: (route) => <span className="mono">{route.outboundStops} / {route.inboundStops}</span>,
-            },
-            { header: "Trạng thái", cell: (route) => <StatusBadge active={route.status === "ACTIVE"} /> },
-            {
-              header: "Thao tác",
-              align: "right",
-              cell: (route) => (
-                <span className={css.actions}>
-                  <Link to={`/admin/routes/${route.id}/${segment}/0`} className={css.linkButton}>Sửa lượt đi</Link>
-                  <Link to={`/admin/routes/${route.id}/${segment}/1`} className={css.linkButton}>Sửa lượt về</Link>
+        <>
+          <DataView
+            caption={mode === "stops" ? "Danh sách lộ trình theo chiều" : "Danh sách lịch chạy theo chiều"}
+            rows={pageRows}
+            rowKey={(row) => row.key}
+            empty={<EmptyState icon="route" title={mode === "stops" ? "Không có lộ trình phù hợp" : "Không có lịch chạy phù hợp"} />}
+            columns={mode === "stops" ? [
+              { header: "Tuyến", width: "90px", cell: (row) => <span className={css.code}>{row.route.code}</span> },
+              { header: "Chiều · trạm đầu → trạm cuối", cell: chieu },
+              { header: "Số trạm", cell: (row) => <span className="mono">{row.summary.stopCount}</span> },
+              { header: "Trạng thái", cell: (row) => <StatusBadge active={row.route.status === "ACTIVE"} /> },
+              { header: "Cập nhật", cell: (row) => <span className={`mono ${css.small}`}>{dateTime(row.route.updatedAt)}</span> },
+              { header: "Thao tác", align: "right", cell: action },
+            ] : [
+              { header: "Tuyến", width: "90px", cell: (row) => <span className={css.code}>{row.route.code}</span> },
+              { header: "Chiều · ngày áp dụng", cell: chieu },
+              { header: "Giờ chạy", cell: (row) => <span className="mono">{hours(row)}</span> },
+              { header: "Trạng thái", cell: (row) => <StatusBadge active={row.route.status === "ACTIVE"} /> },
+              { header: "Số chuyến · giãn cách", cell: (row) => <span className={`mono ${css.small}`}>{trips(row)}</span> },
+              { header: "Thao tác", align: "right", cell: action },
+            ]}
+            card={(row) => (
+              <>
+                <span className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap" }}>
+                  <RouteBadge code={row.route.code} small />
+                  <span className="stack" style={{ gap: 4, minWidth: 0 }}>
+                    <strong>{chieu(row)}</strong>
+                    <span><StatusBadge active={row.route.status === "ACTIVE"} /></span>
+                  </span>
                 </span>
-              ),
-            },
-          ]}
-          card={(route) => (
-            <>
-              <div className="spread">
-                <span className="row"><RouteBadge code={route.code} small /><strong>{route.name}</strong></span>
-                <StatusBadge active={route.status === "ACTIVE"} />
-              </div>
-              <span className={css.actions}>
-                <Link to={`/admin/routes/${route.id}/${segment}/0`} className={css.linkButton}>Sửa lượt đi</Link>
-                <Link to={`/admin/routes/${route.id}/${segment}/1`} className={css.linkButton}>Sửa lượt về</Link>
-              </span>
-            </>
-          )}
-        />
+                <CardFacts facts={mode === "stops"
+                  ? [["Số trạm", row.summary.stopCount], ["Cập nhật", dateTime(row.route.updatedAt)]]
+                  : [["Giờ chạy", hours(row)], ["Số chuyến · giãn cách", trips(row)]]} />
+                <CardAction to={`/admin/routes/${row.route.id}/${segment}/${row.summary.direction}`}
+                  active={row.route.status === "ACTIVE"} />
+              </>
+            )}
+          />
+          <Pagination page={page} total={rows.length} onChange={setPage} />
+        </>
       )}
     </>
   );

@@ -4,18 +4,19 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Icon } from "../../components/Icon";
 import { MapSplit } from "../../components/MapSplit";
 import { TransitMap } from "../../components/TransitMap";
-import { Alert, ErrorAlert, Estimate, PositionSourceBadge, SourceChip, Spinner } from "../../components/ui";
+import { Alert, ErrorAlert, SourceChip, Spinner } from "../../components/ui";
 import { currentEstimate, positionExpired, useNow } from "../../lib/live";
-import { clock, formatMapEtaPill, hhmmToMinutes, minutesNowInVietnam, relativeAge } from "../../lib/format";
+import { clock, formatMapEtaPill, relativeAge } from "../../lib/format";
 import { decodePolyline } from "../../lib/polyline";
 import { useRoute, useRouteVehicles, useVehiclePredictions } from "../../lib/queries";
 import type { StopPrediction } from "../../lib/types";
 import styles from "./public.module.css";
+import { StopEta } from "./StopEta";
 
 const STATE_TEXT: Record<string, { tone: "warn" | "bad"; title: string; body?: string }> = {
-  NO_POSITION: { tone: "warn", title: "Chưa lấy được vị trí xe", body: "Thông tin tuyến và trạm vẫn hiển thị." },
+  NO_POSITION: { tone: "warn", title: "Chưa lấy được vị trí xe", body: "Chưa nhận được vị trí của xe nên chưa dự đoán được giờ đến. Thông tin tuyến và trạm vẫn hiển thị bình thường." },
   STALE_POSITION: { tone: "warn", title: "Dữ liệu xe chưa cập nhật", body: "Không hiển thị số phút khi vị trí cũ hơn 120 giây." },
-  MODEL_UNAVAILABLE: { tone: "warn", title: "Dự đoán tạm thời không khả dụng", body: "Biểu đồ giờ và danh sách trạm vẫn hiển thị." },
+  MODEL_UNAVAILABLE: { tone: "warn", title: "Dự đoán tạm thời không khả dụng", body: "Hệ thống dự đoán đang tạm dừng nên chưa có giờ đến dự kiến. Bạn vẫn xem được lịch chạy và danh sách trạm của tuyến." },
   ROUTE_INACTIVE: { tone: "warn", title: "Tuyến đã ngừng sử dụng", body: "Không hiển thị dự đoán cho xe trên tuyến đã ngừng." },
 };
 
@@ -26,7 +27,9 @@ export function VehiclePredictionPage() {
   const prediction = useVehiclePredictions(plate);
   const now = useNow();
   const route = useRoute(prediction.data?.routeId ?? undefined);
-  const direction = route.data?.directions.find((d) => d.direction === prediction.data?.direction);
+  // UC-03 2a (Figma 61-2215): a bus with no fix still has its registered route; its first direction is shown.
+  const direction = route.data?.directions.find((d) => d.direction === prediction.data?.direction)
+    ?? (prediction.data?.state === "NO_POSITION" && prediction.data.direction == null ? route.data?.directions[0] : undefined);
   const vehicles = useRouteVehicles(route.data?.id, direction?.direction ?? 0);
   const live = vehicles.data?.find((v) => v.plate === plate);
   const path = useMemo(() => (direction?.path ? decodePolyline(direction.path) : []), [direction]);
@@ -58,14 +61,6 @@ export function VehiclePredictionPage() {
   // Stops already passed are folded, keeping the last one for context (the list starts where the bus is).
   const passedCount = data.state === "OK" ? (direction?.stops.filter((stop) => stop.seq < firstAhead).length ?? 0) : 0;
   const hiddenPassed = showPassed ? 0 : Math.max(0, passedCount - 1);
-  const nowMinutes = minutesNowInVietnam(new Date(now));
-  const nextScheduled = direction?.departures.find((time) => hhmmToMinutes(time) >= nowMinutes) ?? null;
-  const upcomingSummary = data.state === "OK" && !expired
-    ? (data.stops ?? []).slice(0, 2).map((stop) => ({
-      stop,
-      estimate: currentEstimate(stop.state, stop.etaAt, data.validUntil, now, stop.message),
-    }))
-    : [];
   const hasSpread = (data.stops ?? []).some((s) => s.plusMinusMinutes != null && s.plusMinusMinutes >= 1);
 
   return (
@@ -78,48 +73,35 @@ export function VehiclePredictionPage() {
               className={styles.backButton} aria-label="Quay lại tuyến"><Icon name="back" /></Link>
             <div className="stack" style={{ gap: 2 }}>
               <h1 style={{ fontSize: 20, lineHeight: "28px", fontWeight: 700 }}>
-                Xe {data.plate}{data.directionLabel ? ` · ${data.directionLabel}` : ""}
+                Xe <span className="nowrap">{data.plate}</span>{(data.directionLabel ?? direction?.label) ? ` · ${data.directionLabel ?? direction?.label}` : ""}
               </h1>
               {route.data && direction && (
                 <span className={styles.small}>Tuyến {route.data.code} · {direction.fromName} → {direction.toName}</span>
               )}
             </div>
           </div>
-          <PositionSourceBadge source={data.source} />
           <ErrorAlert error={prediction.error} onRetry={() => void prediction.refetch()} />
-          {data.observedAt && (
-            <div className="row" style={{ gap: 8, fontSize: 14, color: expired ? "var(--warning)" : "var(--ink)" }}>
-              <span className={`live-dot${expired ? " is-stale" : ""}`} aria-hidden="true" />
+          {/* Figma 61-2215: with no position yet the row stays and reads "Vị trí xe cập nhật —". */}
+          <div className={`${styles.freshness}${expired ? ` ${styles.freshnessStale}` : ""}`}>
+            <Icon name="clock" size={16} />
+            {data.observedAt ? (
               <span>
-                Vị trí xe cập nhật <strong>{relativeAge(data.observedAt, now)}</strong> ·{" "}
-                <span className="mono">{clock(data.observedAt)}</span>
+                Vị trí xe cập nhật {relativeAge(data.observedAt, now)} ·{" "}
+                <span className="mono" style={{ fontWeight: 600 }}>{clock(data.observedAt)}</span>
               </span>
-            </div>
+            ) : <span>Vị trí xe cập nhật —</span>}
+          </div>
+          {hasSpread && (
+            <p className={styles.small}>± là sai số ước tính của mô hình cho từng dự đoán.</p>
           )}
-          {problem && <Alert tone={problem.tone} title={problem.title}>{problem.body}</Alert>}
-
-          {upcomingSummary.length > 0 && (
-            <div className="card card-tight" role="status" aria-live="polite" style={{ background: "var(--surface-alt)" }}>
-              <span className="eyebrow">Sắp tới trên lộ trình của xe</span>
-              {upcomingSummary.map(({ stop, estimate }) => (
-                <div key={stop.seq} className="spread">
-                  <span style={{ fontWeight: 600, fontSize: 14 }}>{stop.stationName}</span>
-                  {estimate.reason ? <span className={styles.small}>{estimate.reason}</span>
-                    : <Estimate {...estimate} plusMinusMinutes={stop.plusMinusMinutes} compact />}
-                </div>
-              ))}
-            </div>
-          )}
-
-          {nextScheduled && (
-            <div className="row" style={{ gap: 8, fontSize: 12, color: "var(--muted)" }}>
-              <span>Tham khảo từ nhà xe:</span>
-              <SourceChip kind="schedule" label={`Lịch chạy ${nextScheduled}`} />
-            </div>
+          {problem && (
+            <Alert tone={problem.tone} title={problem.title}>
+              {problem.body?.replace("vị trí của xe", `vị trí của Xe ${data.plate}`)}
+            </Alert>
           )}
 
           {direction && (
-            <ol className={styles.timeline} aria-label="Các trạm của chiều đang chạy">
+            <ol className={styles.timeline} aria-label="Các trạm của chiều đang chạy" aria-live="polite">
               {hiddenPassed > 0 && (
                 <li>
                   <button type="button" className={styles.passedToggle} onClick={() => setShowPassed(true)}>
@@ -134,6 +116,8 @@ export function VehiclePredictionPage() {
                 const isLast = index === direction.stops.length - 1;
                 const showBus = data.state === "OK" && stop.seq === firstAhead;
                 if (passed && index < hiddenPassed) return null;
+                const isFirstShown = index === hiddenPassed;
+                const topPassed = index > 0 && direction.stops[index - 1].seq < firstAhead && data.state === "OK";
                 const refParts = [
                   original?.scheduledEta ? `Lịch chạy ${original.scheduledEta}` : null,
                   original?.externalEta ? `ETA nguồn ngoài ${original.externalEta}` : null,
@@ -141,54 +125,52 @@ export function VehiclePredictionPage() {
                 return (
                   <li key={stop.seq}>
                     {showBus && (
-                      <div className={styles.timelineItem} style={{ minHeight: 44 }}>
+                      <div className={styles.timelineItem} style={{ minHeight: 32 }}>
                         <div className={styles.rail}>
+                          {!isFirstShown && <span className={`${styles.railTop} ${styles.railPassed}`} />}
+                          <span className={styles.railBottom} />
                           <span className={`${styles.railDot} ${styles.railDotBus}`} />
-                          <span className={styles.railLine} />
                         </div>
-                        <div className={styles.timelineBody} style={{ fontWeight: 600, color: "var(--warning)" }}>
-                          Vị trí hiện tại của xe
-                        </div>
+                        <div className={styles.busHere}>Vị trí hiện tại của xe</div>
                       </div>
                     )}
                     <div className={styles.timelineItem}>
-                      <div className={styles.rail}>
+                      <div className={`${styles.rail}${passed ? "" : ` ${styles.railCard}`}`}>
+                        {(showBus || !isFirstShown) && (
+                          <span className={`${styles.railTop} ${passed || (topPassed && !showBus) ? styles.railPassed : ""}`} />
+                        )}
+                        {!isLast && <span className={`${styles.railBottom} ${passed ? styles.railPassed : ""}`} />}
                         <span className={`${styles.railDot} ${passed ? styles.railDotPassed : ""}`} />
-                        {!isLast && <span className={`${styles.railLine} ${passed ? styles.railLinePassed : ""}`} />}
                       </div>
-                      <div className={styles.timelineBody}>
-                        <div className="spread">
-                          <span style={{ fontWeight: passed ? 400 : 600, color: passed ? "var(--subtle)" : "var(--ink)" }}>
-                            {stop.name}
-                          </span>
-                          {passed ? <span className={styles.small}>Đã qua</span>
-                            : estimate && estimate.state !== "UNAVAILABLE" && <SourceChip kind="prediction" label={data.sourceLabel} />}
+                      {passed ? (
+                        <div className={styles.passedStop}>
+                          <span>{stop.name}</span>
+                          <span className={styles.small}>Đã qua</span>
                         </div>
-                        {!passed && estimate && (
-                          <div style={{ alignSelf: "flex-start" }}>
-                            {estimate.reason ? <span className={styles.small}>{estimate.reason}</span>
-                              : <Estimate {...estimate} plusMinusMinutes={original?.plusMinusMinutes} />}
+                      ) : (
+                        <div className={styles.stopCard}>
+                          <div className={styles.stopInfo}>
+                            <span className={styles.stopName}>{stop.name}</span>
+                            {estimate && estimate.state !== "UNAVAILABLE" && (
+                              <SourceChip kind="prediction" label={data.sourceLabel} />
+                            )}
+                            {refParts.length > 0 && <span className={styles.stopRef}>{refParts.join(" · ")}</span>}
                           </div>
-                        )}
-                        {!passed && refParts.length > 0 && (
-                          <span className={styles.small}>Tham khảo từ nhà xe: {refParts.join(" · ")}</span>
-                        )}
-                      </div>
+                          {estimate && <StopEta estimate={estimate} plusMinus={original?.plusMinusMinutes} />}
+                        </div>
+                      )}
                     </div>
                   </li>
                 );
               })}
             </ol>
           )}
-          {hasSpread && (
-            <p className={styles.small}>± là sai số ước tính của mô hình cho từng dự đoán.</p>
-          )}
         </>
       }
       map={
         <TransitMap label={`Vị trí xe ${data.plate}`} path={path}
           routeStops={routeStops}
-          vehicles={mapVehicles}
+          vehicles={mapVehicles} legend={false}
           onSelectStation={(stationId) => navigate(`/stations/${stationId}`)} />
       }
     />

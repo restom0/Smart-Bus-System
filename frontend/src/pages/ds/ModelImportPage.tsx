@@ -6,7 +6,7 @@ import { Alert, Checks, ErrorAlert, InfoPopover, KeyValues, Spinner, usePageTitl
 import { useModels, useUploadModel } from "../../lib/adminQueries";
 import { algorithmName } from "../../lib/catalog";
 import { bytes, date, dateTime } from "../../lib/format";
-import { modelState } from "../../lib/labels";
+import { modelState, uploadStageLabel } from "../../lib/labels";
 import css from "../console.module.css";
 
 interface Attempt {
@@ -72,13 +72,20 @@ export function ModelImportPage() {
           <Dropzone accept=".zip,application/zip" icon="upload" title="Kéo thả hoặc chọn gói mô hình (.zip)"
             hint="Gói gồm model.onnx và metadata.json" disabled={upload.isPending} onFile={send} />
           {upload.isPending && (
-            <section className="card"><Spinner label={`Đang kiểm tra ${fileName ?? "gói mô hình"}`} /></section>
+            <section className="card stack" style={{ gap: 6 }} aria-live="polite">
+              <Spinner label={uploadStageLabel(fileName ?? "gói mô hình", upload.job)} />
+              {upload.job && (
+                <p className={css.small}>
+                  Gói lớn có thể mất vài phút. Có thể rời trang: máy chủ vẫn xử lý, gói hợp lệ sẽ hiện ở “Lần nhập gần đây”.
+                </p>
+              )}
+            </section>
           )}
           <ErrorAlert error={upload.error} />
           {result && !upload.isPending && (
             <section className="card" aria-live="polite">
               <div className="spread">
-                <h2 className={css.cardTitle} style={{ overflowWrap: "anywhere" }}>Kiểm tra {result.fileName}</h2>
+                <h2 className={css.cardTitle} style={{ overflowWrap: "break-word" }}>Kiểm tra {result.fileName}</h2>
                 <span className={`mono ${css.small}`}>{bytes(result.sizeBytes)}</span>
               </div>
               <Checks items={result.checks} />

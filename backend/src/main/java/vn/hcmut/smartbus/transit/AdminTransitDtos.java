@@ -22,7 +22,15 @@ public final class AdminTransitDtos {
     }
 
     public record AdminRouteRow(long id, String code, String name, RecordStatus status, long outboundStops,
-            long inboundStops, Instant updatedAt) {
+            long inboundStops, Instant updatedAt, List<AdminDirectionSummary> directions) {
+    }
+
+    /**
+     * One row of the Figma "Lộ trình theo chiều" and "Lịch chạy" tabs: first and last stop, stop count, and the
+     * departures of that direction (count, first, last, median gap in minutes; null when there are none).
+     */
+    public record AdminDirectionSummary(int direction, String label, String firstStop, String lastStop, int stopCount,
+            int departureCount, String firstDeparture, String lastDeparture, Integer headwayMinutes) {
     }
 
     public record AdminStop(int seq, long stationId, String name, boolean active) {

@@ -62,29 +62,7 @@ export function ResultsPage() {
         <p className={css.subtitle}>Mỗi gói hợp lệ được tự động đánh giá trên bộ test hiện hành do Admin quản lý.</p>
       </div>
 
-      <div className="grid-auto" style={{ ["--min" as string]: "240px" }}>
-        <section className="card card-tight">
-          <span className={css.small}>Phiên bản đang phục vụ</span>
-          {models.isPending ? <Spinner /> : activeModel ? (
-            <>
-              <div className={css.bannerTitle}>
-                {activeModel.code}
-                <StatusChip variant="serving" />
-              </div>
-              <span className={css.small}>
-                {algorithmName(activeModel.algorithm)} · {activeModel.features.length} đặc trưng
-                {activeModel.trainedAt ? ` · huấn luyện ${date(activeModel.trainedAt)}` : ""} · tải lên {date(activeModel.uploadedAt)}
-              </span>
-              {(activeModel.hyperparameters || activeModel.fileName) && (
-                <span className={`mono ${css.small}`}>
-                  {activeModel.hyperparameters?.n_estimators != null ? `n_estimators=${String(activeModel.hyperparameters.n_estimators)}` : ""}
-                  {activeModel.hyperparameters?.max_depth != null ? ` · max_depth=${String(activeModel.hyperparameters.max_depth)}` : ""}
-                  {activeModel.fileName ? ` · ${activeModel.fileName}` : ""}
-                </span>
-              )}
-            </>
-          ) : <strong>Chưa có phiên bản đang phục vụ</strong>}
-        </section>
+      <div className={css.columns}>
         <section className="card card-tight">
           <span className={css.small}>Bộ test hiện hành</span>
           {current.isPending ? <Spinner /> : current.data ? (
@@ -112,7 +90,26 @@ export function ResultsPage() {
           </label>
         </section>
       </div>
-
+      <section className="card card-tight">
+          <span className={css.small}>Phiên bản đang phục vụ</span>
+          {models.isPending ? <Spinner /> : activeModel ? (
+            <>
+              <div className={css.bannerTitle}>
+                {activeModel.code}
+                <StatusChip variant="serving" />
+              </div>
+              <span className={css.small}>
+                {[
+                  algorithmName(activeModel.algorithm),
+                  activeModel.trainedAt ? `huấn luyện ${date(activeModel.trainedAt)}` : `tải lên ${date(activeModel.uploadedAt)}`,
+                  activeModel.hyperparameters?.n_estimators != null ? `n_estimators ${String(activeModel.hyperparameters.n_estimators)}` : null,
+                  activeModel.hyperparameters?.max_depth != null ? `max_depth ${String(activeModel.hyperparameters.max_depth)}` : null,
+                  activeModel.fileName ? `tệp ${activeModel.fileName}` : null,
+                ].filter(Boolean).join(" · ")}
+              </span>
+            </>
+          ) : <strong>Chưa có phiên bản đang phục vụ</strong>}
+      </section>
       <section className="card">
         <div className="spread">
           <h2 className={css.cardTitle}>Tác vụ đánh giá tự động</h2>
@@ -127,22 +124,19 @@ export function ResultsPage() {
               const pct = total > 0 ? Math.min(100, Math.round((processed / total) * 100)) : job.status === "SUCCEEDED" ? 100 : 12;
               return (
                 <li key={job.id} className={css.listItem} style={{ flexDirection: "column", alignItems: "stretch", gap: 6 }}>
-                  <div className="spread" style={{ gap: 10 }}>
-                    <span className="row" style={{ gap: 8 }}>
-                      <button type="button" className={`${css.linkButton} ${css.code}`} style={{ minWidth: 72 }}
+                  <div className={css.jobRow}>
+                      <button type="button" className={`${css.linkButton} ${css.code} ${css.jobCode}`}
                         onClick={() => setSelectedModel({ id: job.modelId, code: job.modelCode })}>
                         {job.modelCode}<span className="sr-only"> · xem các lần đánh giá</span>
                       </button>
-                      <span className={css.small}>{algorithmName(job.algorithm)}</span>
-                    </span>
-                    <span className="row" style={{ gap: 8 }}>
+                      <span className={`${css.small} ${css.jobText}`}>{algorithmName(job.algorithm)} · {jobText(job)}</span>
+                    <span className={`row ${css.jobStatus}`} style={{ gap: 8 }}>
                       {(job.status === "RUNNING" || job.status === "QUEUED") && total > 0 && (
                         <span className={`mono ${css.small}`}>{processed}/{total}</span>
                       )}
                       <span className={`badge ${JOB_STATUS[job.status].tone}`}>{JOB_STATUS[job.status].label}</span>
                     </span>
                   </div>
-                  <span style={{ fontSize: 14, color: "var(--muted)" }}>{jobText(job)}</span>
                   {(job.status === "RUNNING" || job.status === "QUEUED") && (
                     <div className="progress-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}
                       aria-label={`Tiến độ đánh giá ${job.modelCode}`}>

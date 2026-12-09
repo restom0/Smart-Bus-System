@@ -12,11 +12,14 @@ public final class TransitDtos {
     public record StationMarker(long id, String name, double lat, double lng) implements Serializable {
     }
 
-    public record StationSummary(long id, String name, String address, double lat, double lng) {
+    /** Search result; routeCodes lists the routes passing the station (Figma "Tuyến 01 · 56 · 94"). */
+    public record StationSummary(long id, String name, String address, double lat, double lng,
+            List<String> routeCodes) {
     }
 
+    /** Search result; directionCount is the number of directions with stops (Figma "2 chiều"). */
     public record RouteSummary(long id, String code, String name, String operatingStart, String operatingEnd,
-            Integer ticketPrice) {
+            Integer ticketPrice, int directionCount) {
     }
 
     public record RouteDetail(long id, String code, String name, String routeType, String operatorName,

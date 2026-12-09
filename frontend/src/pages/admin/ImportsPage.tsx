@@ -3,9 +3,10 @@ import { Link, useSearchParams } from "react-router";
 
 import { DataView, EmptyState, ErrorAlert, Spinner, usePageTitle } from "../../components/ui";
 import { useImportDetail, useImports } from "../../lib/adminQueries";
-import { dateTime, shortDateTime } from "../../lib/format";
+import { count, dateAndClock, dateTime } from "../../lib/format";
 import type { ImportRow, ImportStatus } from "../../lib/types";
 import css from "../console.module.css";
+import { CardFacts } from "./cards";
 
 const STATUS: Record<ImportStatus, { label: string; tone: string }> = {
   SUCCEEDED: { label: "Thành công", tone: "badge-ok" },
@@ -37,7 +38,7 @@ export function ImportsPage() {
       <h1 className="page-title">Lịch sử nhập dữ liệu</h1>
       <ErrorAlert error={imports.error} onRetry={() => void imports.refetch()} />
       {imports.isPending ? <Spinner /> : (
-        <div className={`${css.columns} ${css.columnsWide}`}>
+        <div className={`${css.columns} ${css.columnsWide} ${css.tabletCards}`}>
           <DataView
             compact
             rows={imports.data ?? []}
@@ -55,22 +56,25 @@ export function ImportsPage() {
                   </button>
                 ),
               },
-              { header: "Bắt đầu", cell: (row) => <span className="mono">{shortDateTime(row.startedAt)}</span> },
-              { header: "Kết thúc", cell: (row) => <span className="mono">{shortDateTime(row.finishedAt)}</span> },
-              { header: "Nhận", align: "right", cell: (row) => <span className="mono">{row.receivedCount.toLocaleString("vi-VN")}</span> },
+              { header: "Bắt đầu", cell: (row) => <Stamp value={row.startedAt} /> },
+              { header: "Kết thúc", cell: (row) => <Stamp value={row.finishedAt} /> },
+              { header: "Nhận", align: "right", cell: (row) => <span className="mono">{count(row.receivedCount)}</span> },
               { header: "Lỗi", align: "right", cell: (row) => <span className="mono">{row.errorCount}</span> },
               { header: "Trạng thái", cell: (row) => <span className={`badge ${STATUS[row.status].tone}`}>{STATUS[row.status].label}</span> },
             ]}
             card={(row) => (
               <>
-                <div className="spread">
-                  <strong>{kindLabel(row)}</strong>
+                <div className="spread" style={{ alignItems: "flex-start" }}>
+                  <button type="button" className={css.linkButton} style={{ color: "var(--ink)", whiteSpace: "normal", textAlign: "left", fontWeight: 700 }}
+                    onClick={() => select(row)} aria-pressed={row.id === selectedId}>
+                    {kindLabel(row)}
+                  </button>
                   <span className={`badge ${STATUS[row.status].tone}`}>{STATUS[row.status].label}</span>
                 </div>
-                <span className={css.small}>
-                  <span className="mono">{dateTime(row.startedAt)}</span> · nhận {row.receivedCount} · lỗi {row.errorCount}
+                <span className={`mono ${css.small}`}>
+                  {dateTime(row.startedAt)} → {row.finishedAt ? dateTime(row.finishedAt) : "…"}
                 </span>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => select(row)}>Xem chi tiết</button>
+                <CardFacts facts={[["Bản ghi nhận", count(row.receivedCount)], ["Bản ghi lỗi", row.errorCount]]} />
               </>
             )}
           />
@@ -118,7 +122,7 @@ function ImportDetailPanel({ importId }: { importId: number }) {
       <div className={css.stats}>
         <div className={css.stat}>
           <span className={css.statLabel}>Bản ghi nhận được</span>
-          <span className={css.statValue}>{job.receivedCount.toLocaleString("vi-VN")}</span>
+          <span className={css.statValue}>{count(job.receivedCount)}</span>
         </div>
         <div className={`${css.stat} ${job.errorCount > 0 ? css.statBad : ""}`}>
           <span className={css.statLabel}>Bản ghi lỗi</span>
@@ -133,7 +137,7 @@ function ImportDetailPanel({ importId }: { importId: number }) {
           {pages > 1 && (
             <div className="spread">
               <span className={`mono ${css.small}`}>
-                Lỗi {first.toLocaleString("vi-VN")}–{(first + errors.length - 1).toLocaleString("vi-VN")} / {storedErrors.toLocaleString("vi-VN")}
+                Lỗi {count(first)}–{count(first + errors.length - 1)} / {count(storedErrors)}
               </span>
               <span className="row">
                 <button type="button" className="btn btn-secondary btn-sm" disabled={shown === 0 || detail.isFetching}
@@ -170,4 +174,9 @@ function ImportDetailPanel({ importId }: { importId: number }) {
       ) : <p className={css.small}>Không có bản ghi lỗi.</p>}
     </section>
   );
+}
+
+function Stamp({ value }: { value: string | null }) {
+  const [day, time] = dateAndClock(value);
+  return <span className="mono" style={{ display: "inline-flex", flexDirection: "column", fontSize: 12 }}><span>{day}</span><span>{time}</span></span>;
 }

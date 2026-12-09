@@ -56,17 +56,32 @@ public class TransitQueryService {
 
     public List<RouteSummary> searchRoutes(String query) {
         String key = TextNormalizer.searchKey(query);
-        return routes.searchActive(key, PageRequest.of(0, MAX_RESULTS)).stream()
+        List<Route> found = routes.searchActive(key, PageRequest.of(0, MAX_RESULTS));
+        Map<Long, Long> directionCounts = found.isEmpty() ? Map.of()
+                : routeStops.countStopsByRoutes(found.stream().map(Route::getId).toList()).stream()
+                        .filter(row -> row.getCount() > 0)
+                        .collect(Collectors.groupingBy(RouteStopRepository.RouteDirectionStopCount::getRouteId,
+                                Collectors.counting()));
+        return found.stream()
                 .map(route -> new RouteSummary(route.getId(), route.getCode(), route.getName(),
-                        format(route.getOperatingStart()), format(route.getOperatingEnd()), route.getTicketPrice()))
+                        format(route.getOperatingStart()), format(route.getOperatingEnd()), route.getTicketPrice(),
+                        directionCounts.getOrDefault(route.getId(), 0L).intValue()))
                 .toList();
     }
 
     public List<StationSummary> searchStations(String query) {
         String key = TextNormalizer.searchKey(query);
-        return stations.searchActive(key, PageRequest.of(0, MAX_RESULTS)).stream()
+        List<Station> found = stations.searchActive(key, PageRequest.of(0, MAX_RESULTS));
+        Map<Long, List<String>> codes = found.isEmpty() ? Map.of()
+                : routeStops.findRouteCodes(found.stream().map(Station::getId).toList()).stream()
+                        .collect(Collectors.groupingBy(RouteStopRepository.StationRouteCode::getStationId,
+                                Collectors.mapping(RouteStopRepository.StationRouteCode::getCode,
+                                        Collectors.toList())));
+        Comparator<String> byCode = Comparator.comparingInt(String::length).thenComparing(Comparator.naturalOrder());
+        return found.stream()
                 .map(station -> new StationSummary(station.getId(), station.getName(), station.getAddress(),
-                        station.getLat(), station.getLng()))
+                        station.getLat(), station.getLng(),
+                        codes.getOrDefault(station.getId(), List.of()).stream().sorted(byCode).toList()))
                 .toList();
     }
 

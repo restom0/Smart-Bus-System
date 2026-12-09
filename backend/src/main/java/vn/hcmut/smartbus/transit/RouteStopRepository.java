@@ -16,6 +16,8 @@ public interface RouteStopRepository extends JpaRepository<RouteStop, Long> {
 
     List<RouteStop> findByStationIdOrderByRouteIdAscDirectionAsc(Long stationId);
 
+    List<RouteStop> findByRouteIdInOrderByRouteIdAscDirectionAscSeqAsc(Collection<Long> routeIds);
+
     @Query("select count(rs) from RouteStop rs where rs.routeId = :routeId and rs.direction = :direction")
     long countStops(@Param("routeId") Long routeId, @Param("direction") int direction);
 

@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import type {
   ActivationRow,
   AdminRouteDetail,
@@ -13,6 +14,7 @@ import type {
   ModelDetail,
   ModelImportResult,
   ModelSummary,
+  ModelUploadJob,
   RouteForm,
   StationReferences,
   TestSetDetail,
@@ -330,13 +332,44 @@ export function useRollbackModel() {
   });
 }
 
+/** Checking a large package (ONNX trial run) and storing it can take minutes, so upload runs as a server job. */
+export const UPLOAD_POLL_MS = 2_000;
+/** Poll failures in a row (network blip, proxy restart) tolerated before the upload is reported as failed. */
+const UPLOAD_POLL_RETRIES = 3;
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * UC-07: queue the package, then poll its job until the checks finish. {@code job} holds the latest job state
+ * (null while the file itself is uploading) so the page can show which stage is running.
+ */
 export function useUploadModel() {
   const client = useQueryClient();
-  return useMutation({
-    mutationFn: (file: File) => {
+  const [job, setJob] = useState<ModelUploadJob | null>(null);
+  const mutation = useMutation({
+    mutationFn: async (file: File): Promise<ModelImportResult> => {
+      setJob(null);
       const form = new FormData();
       form.append("file", file);
-      return api<ModelImportResult>("/api/v1/ds/models", { form, acceptStatuses: [422] });
+      let current = await api<ModelUploadJob>("/api/v1/ds/models/uploads", { form });
+      setJob(current);
+      let failures = 0;
+      while (current.status !== "DONE" && current.status !== "FAILED") {
+        await wait(UPLOAD_POLL_MS);
+        try {
+          current = await api<ModelUploadJob>(`/api/v1/ds/models/uploads/${encodeURIComponent(current.id)}`);
+          failures = 0;
+          setJob(current);
+        } catch (error) {
+          failures += 1;
+          const gone = error instanceof ApiError && (error.status === 404 || error.status === 401 || error.status === 403);
+          if (gone || failures > UPLOAD_POLL_RETRIES) throw error;
+        }
+      }
+      if (current.status === "FAILED" || !current.result) {
+        throw new ApiError(500, "UPLOAD_FAILED", current.error ?? "Không kiểm tra được gói; thử nhập lại", [], current);
+      }
+      return current.result;
     },
     onSuccess: (result) => {
       if (result.accepted) {
@@ -345,6 +378,7 @@ export function useUploadModel() {
       }
     },
   });
+  return { ...mutation, job };
 }
 
 export function useEvaluationTestSets() {

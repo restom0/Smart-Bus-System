@@ -19,6 +19,14 @@ public final class ModelDtos {
             ModelSummary model, String evaluationNote) {
     }
 
+    /**
+     * Background upload (UC-07): {@code ahead} is the number of packages before this one while it is queued;
+     * {@code result} is set when the status is DONE, {@code error} when it is FAILED.
+     */
+    public record UploadJob(String id, String fileName, long sizeBytes, ModelUploadJobs.Status status, Integer ahead,
+            Instant queuedAt, Instant startedAt, Instant finishedAt, ImportResult result, String error) {
+    }
+
     public record EvaluationSnapshot(long testSetId, String testSetCode, int testSetVersion, Double mae, Double rmse,
             Double r2, Integer sampleCount, Instant finishedAt) {
     }

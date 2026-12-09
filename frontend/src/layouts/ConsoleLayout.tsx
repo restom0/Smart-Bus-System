@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, NavLink, Outlet, useNavigate } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { Icon, type IconName } from "../components/Icon";
 import { Dialog } from "../components/ui";
@@ -15,21 +15,22 @@ interface NavItem {
   locked?: boolean;
   subLabel?: string;
   mobileMore?: boolean;
+  /** Other path prefixes that belong to this item (editor pages opened from its list). */
+  also?: string[];
 }
 
 const NAV: Record<Role, NavItem[]> = {
   ADMIN: [
-    { to: "/admin/data", label: "Dữ liệu xe buýt", short: "Dữ liệu", icon: "database" },
+    { to: "/admin/data", label: "Dữ liệu xe buýt", short: "Dữ liệu", icon: "database",
+      also: ["/admin/routes", "/admin/stations", "/admin/stops", "/admin/schedules"] },
     { to: "/admin/imports", label: "Lịch sử nhập dữ liệu", short: "Lịch sử", icon: "history", mobileMore: true },
     { to: "/admin/test-sets", label: "Dữ liệu đánh giá", short: "Bộ test", icon: "flask" },
     { to: "/admin/results", label: "Kết quả đánh giá", short: "Kết quả", icon: "chart" },
     { to: "/admin/models", label: "Phiên bản mô hình", short: "Mô hình", icon: "layers" },
-    { to: "/admin/streaming", label: "Giám sát luồng", short: "Luồng", icon: "clock", mobileMore: true },
   ],
   DATA_SCIENTIST: [
     { to: "/ds/import", label: "Nhập mô hình", short: "Nhập mô hình", icon: "upload" },
     { to: "/ds/results", label: "Kết quả đánh giá", short: "Kết quả", icon: "chart" },
-    { to: "/ds/streaming", label: "Giám sát luồng", short: "Luồng", icon: "clock" },
     { to: "/forbidden", label: "Phiên bản mô hình", short: "Mô hình", icon: "lock", locked: true, subLabel: "Chỉ Administrator" },
   ],
 };
@@ -38,6 +39,7 @@ const NAV: Record<Role, NavItem[]> = {
 export function ConsoleLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
   if (!user) return null;
   const items = NAV[user.role];
@@ -71,7 +73,8 @@ export function ConsoleLayout() {
             </div>
           ) : (
             <NavLink key={item.to} to={item.to} title={item.label}
-              className={({ isActive }) => [styles.item, isActive ? styles.itemActive : ""].join(" ")}>
+              className={({ isActive }) => [styles.item,
+                isActive || item.also?.some((p) => pathname.startsWith(p)) ? styles.itemActive : ""].join(" ")}>
               <Icon name={item.icon} />
               <span className={styles.label}>
                 <span style={{ display: "block", lineHeight: 1.25 }}>{item.label}</span>
@@ -100,7 +103,7 @@ export function ConsoleLayout() {
       <nav className={styles.bottomNav} aria-label="Điều hướng trên điện thoại">
         {primaryMobile.map((item) => (
           <NavLink key={item.to} to={item.to}
-            className={({ isActive }) => `${styles.bottomItem} ${isActive ? styles.bottomActive : ""}`}>
+            className={({ isActive }) => `${styles.bottomItem} ${isActive || item.also?.some((p) => pathname.startsWith(p)) ? styles.bottomActive : ""}`}>
             <span className={styles.bottomIcon}>
               <Icon name={item.icon} size={20} />
             </span>

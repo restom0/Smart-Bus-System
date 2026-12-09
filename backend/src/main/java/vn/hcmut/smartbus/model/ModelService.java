@@ -68,11 +68,17 @@ public class ModelService {
 
     /** FR-11: rejected packages are not stored and the serving model never changes on upload. */
     public ImportResult upload(String fileName, byte[] zip, String user) {
+        return upload(fileName, zip, user, () -> { });
+    }
+
+    /** {@code beforeSave} runs once every check passed, right before the store transaction (job progress). */
+    public ImportResult upload(String fileName, byte[] zip, String user, Runnable beforeSave) {
         // Unzip, protobuf verification, and ONNX trial run happen outside any DB transaction.
         ModelPackageValidator.Report report = validator.validate(zip);
         if (!report.accepted()) {
             return new ImportResult(fileName, zip.length, false, report.checks(), null, null);
         }
+        beforeSave.run();
         return tx.execute(status -> {
             ModelMetadata metadata = report.metadata();
             String version = metadata.version().trim();

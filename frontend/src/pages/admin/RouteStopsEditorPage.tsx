@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { Icon } from "../../components/Icon";
-import { TransitMap } from "../../components/TransitMap";
 import { Alert, ErrorAlert, Spinner, usePageTitle } from "../../components/ui";
-import { useAdminRoute, useAdminStations, useUpdateRouteStops } from "../../lib/adminQueries";
-import type { AdminStop } from "../../lib/types";
+import { useAdminRoute, useAdminRoutes, useAdminStations, useUpdateRouteStops } from "../../lib/adminQueries";
+import type { AdminRouteDetail, AdminStop } from "../../lib/types";
 import css from "../console.module.css";
+import styles from "./RouteDirectionEditor.module.css";
 
 interface EditableStop {
   key: number;
@@ -15,49 +15,85 @@ interface EditableStop {
   active: boolean;
 }
 
-/** UC-04: Dedicated per-direction route stops editor with drag + keyboard reorder and map preview (A4). */
+export const DIRECTION_LABELS = ["Lượt đi", "Lượt về"];
+
+/** Figma "Thêm lộ trình" (88-4550): route + direction on the left, ordered stops on the right. */
 export function RouteStopsEditorPage() {
   const { routeId, direction } = useParams();
-  const id = Number(routeId);
+  const id = routeId ? Number(routeId) : 0;
   const dir = Number(direction) === 1 ? 1 : 0;
   const route = useAdminRoute(id);
-  const dirLabel = dir === 0 ? "Lượt đi" : "Lượt về";
-  usePageTitle(route.data ? `Lộ trình tuyến ${route.data.code} (${dirLabel})` : "Sửa lộ trình theo chiều");
+  usePageTitle(route.data ? `Lộ trình tuyến ${route.data.code} (${DIRECTION_LABELS[dir]})` : "Thêm lộ trình");
 
-  if (route.isPending) return <Spinner />;
-  if (route.error || !route.data) return <ErrorAlert error={route.error} onRetry={() => void route.refetch()} />;
+  if (id && route.isPending) return <Spinner />;
+  if (id && (route.error || !route.data)) return <ErrorAlert error={route.error} onRetry={() => void route.refetch()} />;
 
-  const initial = dir === 0 ? route.data.outbound : route.data.inbound;
   return (
     <StopsEditorForm
       key={`${id}-${dir}`}
-      routeId={id}
-      routeCode={route.data.code}
-      routeName={route.data.name}
+      route={id ? route.data ?? null : null}
       direction={dir}
-      dirLabel={dirLabel}
-      initial={initial}
+      initial={!route.data ? [] : dir === 0 ? route.data.outbound : route.data.inbound}
     />
   );
 }
 
-function StopsEditorForm({ routeId, routeCode, routeName, direction, dirLabel, initial }: {
-  routeId: number;
-  routeCode: string;
-  routeName: string;
+/** Tuyến and Chiều pickers shared by the route-stop and schedule editors; changing them opens that direction. */
+export function RouteDirectionPicker({ route, direction, segment, describe }: {
+  route: AdminRouteDetail | null;
   direction: number;
-  dirLabel: string;
+  segment: "stops" | "schedules";
+  describe?: (route: AdminRouteDetail, direction: number) => string;
+}) {
+  const navigate = useNavigate();
+  const routes = useAdminRoutes("");
+  const open = (routeId: number, dir: number) => navigate(`/admin/routes/${routeId}/${segment}/${dir}`, { replace: true });
+  return (
+    <>
+      <label className="field">
+        Tuyến
+        <select className="input" value={route?.id ?? ""} onChange={(e) => open(Number(e.target.value), direction)}>
+          {!route && <option value="">Chọn tuyến</option>}
+          {(routes.data ?? []).map((item) => (
+            <option key={item.id} value={item.id}>{item.code} · {item.name}</option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        Chiều
+        <select className="input" value={direction} disabled={!route}
+          onChange={(e) => route && open(route.id, Number(e.target.value))}>
+          {DIRECTION_LABELS.map((label, index) => (
+            <option key={label} value={index}>{route && describe ? describe(route, index) : label}</option>
+          ))}
+        </select>
+      </label>
+    </>
+  );
+}
+
+export function directionEndpoints(route: AdminRouteDetail, direction: number) {
+  const stops = direction === 0 ? route.outbound : route.inbound;
+  const label = DIRECTION_LABELS[direction];
+  return stops.length ? `${label} · ${stops[0].name} → ${stops[stops.length - 1].name}` : label;
+}
+
+function StopsEditorForm({ route, direction, initial }: {
+  route: AdminRouteDetail | null;
+  direction: number;
   initial: AdminStop[];
 }) {
   const navigate = useNavigate();
-  const save = useUpdateRouteStops(routeId, direction);
+  const save = useUpdateRouteStops(route?.id ?? 0, direction);
   const [search, setSearch] = useState("");
+  const [adding, setAdding] = useState(false);
   const stations = useAdminStations(search, true);
   const [stops, setStops] = useState<EditableStop[]>(() =>
     initial.map((s, i) => ({ key: i + 1, stationId: s.stationId, name: s.name, active: s.active })),
   );
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dirty, setDirty] = useState(false);
+  const back = "/admin/data?tab=stops";
 
   useEffect(() => {
     if (!dirty) return;
@@ -69,78 +105,76 @@ function StopsEditorForm({ routeId, routeCode, routeName, direction, dirLabel, i
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  const update = (next: EditableStop[]) => {
+    setStops(next);
+    setDirty(true);
+  };
+
   const move = (from: number, to: number) => {
     if (to < 0 || to >= stops.length || from === to) return;
     const next = [...stops];
     const [item] = next.splice(from, 1);
     next.splice(to, 0, item);
-    setStops(next);
-    setDirty(true);
-  };
-
-  const remove = (index: number) => {
-    setStops(stops.filter((_, i) => i !== index));
-    setDirty(true);
+    update(next);
   };
 
   const addStation = (stationId: number, name: string, active: boolean) => {
     const key = stops.reduce((m, s) => Math.max(m, s.key), 0) + 1;
-    setStops([...stops, { key, stationId, name, active }]);
-    setDirty(true);
+    update([...stops, { key, stationId, name, active }]);
+    setSearch("");
+    setAdding(false);
   };
-
-  const mapStops = useMemo(() => {
-    const byId = new Map((stations.data ?? []).map((s) => [s.id, s]));
-    return stops
-      .map((s) => byId.get(s.stationId))
-      .filter((s): s is NonNullable<typeof s> => Boolean(s))
-      .map((s) => ({ id: s.id, name: s.name, lat: s.lat, lng: s.lng }));
-  }, [stops, stations.data]);
-
-  const mapPath = useMemo<[number, number][]>(() => mapStops.map((s) => [s.lat, s.lng]), [mapStops]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    save.mutate(
-      stops.map((s, index) => ({ seq: index + 1, stationId: s.stationId })),
-      {
-        onSuccess: () => {
-          setDirty(false);
-          navigate(`/admin/data?tab=stops&route=${routeId}`);
-        },
+    if (!route) return;
+    save.mutate(stops.map((s, index) => ({ seq: index + 1, stationId: s.stationId })), {
+      onSuccess: () => {
+        setDirty(false);
+        navigate(back);
       },
-    );
+    });
   };
 
+  const title = initial.length ? "Sửa lộ trình" : "Thêm lộ trình";
   return (
-    <>
+    <form className="stack" onSubmit={submit}>
       <nav className={css.breadcrumb} aria-label="Đường dẫn">
-        <Link to="/admin/data?tab=stops">Dữ liệu xe buýt</Link>
+        <Link to="/admin/data">Dữ liệu xe buýt</Link>
         <span>/</span>
-        <span>Lộ trình tuyến {routeCode} · {dirLabel}</span>
+        <Link to={back}>Lộ trình theo chiều</Link>
+        <span>/</span>
+        <span>{title}</span>
       </nav>
-      <div className={css.header}>
-        <div>
-          <h1 className="page-title">Lộ trình tuyến {routeCode} · {dirLabel}</h1>
-          <p className={css.subtitle}>{routeName}</p>
-        </div>
-      </div>
+      <h1 className="page-title">{title}</h1>
 
-      <form className={css.columns} onSubmit={submit}>
+      <div className={css.columns}>
         <section className="card">
-          <div className="spread">
-            <h2 className={css.cardTitle}>Danh sách trạm ({stops.length})</h2>
-            <span className={css.small}>Kéo thả hoặc dùng nút Lên / Xuống</span>
+          <h2 className={css.cardTitle}>Thông tin lộ trình</h2>
+          <RouteDirectionPicker route={route} direction={direction} segment="stops" describe={directionEndpoints} />
+          <div className={styles.twoCols}>
+            <label className="field">
+              Trạng thái
+              <input className="input" readOnly
+                value={!route ? "—" : route.status === "ACTIVE" ? "Đang hoạt động" : "Ngừng sử dụng"} />
+            </label>
+            <label className="field">
+              Áp dụng từ
+              <input className="input" readOnly value="Ngay khi lưu" />
+            </label>
           </div>
+        </section>
+
+        <section className="card">
+          <h2 className={css.cardTitle}>Trạm dừng theo thứ tự</h2>
           <ErrorAlert error={save.error} />
-          {stops.length < 2 && (
-            <Alert tone="warn" title="Lộ trình cần ít nhất 2 trạm để lưu" />
-          )}
-          <ol className={css.list}>
+          {stops.length === 1 && <Alert tone="warn" title="Lộ trình cần ít nhất 2 trạm để lưu" />}
+          {stops.length > 0 && <div className={styles.stopHead}><span>Thứ tự</span><span>Trạm</span></div>}
+          <ol className={styles.stops}>
             {stops.map((stop, index) => (
               <li
                 key={stop.key}
-                className={css.listItem}
+                className={styles.stopRow}
                 draggable
                 onDragStart={() => setDragIndex(index)}
                 onDragOver={(e) => e.preventDefault()}
@@ -149,65 +183,56 @@ function StopsEditorForm({ routeId, routeCode, routeName, direction, dirLabel, i
                   setDragIndex(null);
                 }}
               >
-                <span className="chip mono" style={{ minWidth: 34, justifyContent: "center" }}>{index + 1}</span>
-                <span style={{ flex: 1, minWidth: 0 }}>
+                <span className={styles.seq}>{index + 1}</span>
+                <span className={styles.stopName} tabIndex={0} title="Kéo thả hoặc dùng phím ↑ ↓ để đổi thứ tự"
+                  aria-label={`Trạm ${index + 1}: ${stop.name}. Phím mũi tên lên hoặc xuống để đổi thứ tự`}
+                  onKeyDown={(e) => {
+                    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                      e.preventDefault();
+                      move(index, index + (e.key === "ArrowUp" ? -1 : 1));
+                    }
+                  }}>
                   {stop.name}
-                  {!stop.active && <span className="badge badge-muted" style={{ marginLeft: 8 }}>Ngừng sử dụng</span>}
+                  {!stop.active && <span className="badge badge-muted">Ngừng sử dụng</span>}
                 </span>
-                <span className="row" style={{ gap: 4 }}>
-                  <button type="button" className="btn btn-secondary btn-sm" disabled={index === 0}
-                    aria-label={`Di chuyển trạm ${stop.name} lên`} onClick={() => move(index, index - 1)}>
-                    ↑
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-sm" disabled={index === stops.length - 1}
-                    aria-label={`Di chuyển trạm ${stop.name} xuống`} onClick={() => move(index, index + 1)}>
-                    ↓
-                  </button>
-                  <button type="button" className="btn btn-ghost btn-sm"
-                    aria-label={`Xóa trạm ${stop.name}`} onClick={() => remove(index)}>
-                    <Icon name="cross" size={16} />
-                  </button>
-                </span>
+                <button type="button" className={styles.remove} aria-label={`Xóa trạm ${stop.name}`}
+                  onClick={() => update(stops.filter((_, i) => i !== index))}>
+                  <Icon name="cross" size={16} />
+                </button>
               </li>
             ))}
           </ol>
 
-          <div className="stack" style={{ gap: 8, paddingTop: 8, borderTop: "1px solid var(--row-line)" }}>
-            <label className="field">
-              Thêm trạm vào cuối lộ trình
-              <input className="input" value={search} onChange={(e) => setSearch(e.target.value)}
-                placeholder="Tìm mã hoặc tên trạm để thêm…" />
-            </label>
-            <ul className={css.list} style={{ maxHeight: 200, overflowY: "auto" }}>
-              {(stations.data ?? []).slice(0, 12).map((s) => (
-                <li key={s.id} className={css.listItem}>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <strong>{s.name}</strong> <span className={`mono ${css.small}`}>({s.code})</span>
-                  </span>
-                  <button type="button" className="btn btn-secondary btn-sm"
-                    onClick={() => addStation(s.id, s.name, s.status === "ACTIVE")}>
-                    <Icon name="plus" size={14} />Thêm
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className={css.footerActions}>
-            <Link to={`/admin/data?tab=stops&route=${routeId}`} className="btn btn-secondary" style={{ color: "var(--ink)" }}>Hủy</Link>
-            <button type="submit" className="btn btn-primary" disabled={save.isPending || stops.length < 2}>
-              {save.isPending ? "Đang lưu…" : "Lưu lộ trình"}
-            </button>
-          </div>
+          {adding ? (
+            <div className="stack" style={{ gap: 8 }}>
+              <input className="input" autoFocus value={search} onChange={(e) => setSearch(e.target.value)}
+                aria-label="Tìm trạm để thêm" placeholder="Tìm mã hoặc tên trạm…" />
+              <ul className={styles.picker}>
+                {(stations.data ?? []).slice(0, 12).map((s) => (
+                  <li key={s.id}>
+                    <button type="button" onClick={() => addStation(s.id, s.name, s.status === "ACTIVE")}>
+                      <span>{s.name}</span> <span className={`mono ${css.small}`}>{s.code}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : (
+            <div>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={!route} onClick={() => setAdding(true)}>
+                <Icon name="plus" size={14} />Thêm trạm
+              </button>
+            </div>
+          )}
         </section>
+      </div>
 
-        <section className="card" style={{ minHeight: 420 }}>
-          <h2 className={css.cardTitle}>Xem trước bản đồ</h2>
-          <div style={{ flex: 1, minHeight: 360, borderRadius: "var(--radius-control)", overflow: "hidden" }}>
-            <TransitMap label={`Xem trước lộ trình tuyến ${routeCode}`} routeStops={mapStops} path={mapPath} />
-          </div>
-        </section>
-      </form>
-    </>
+      <div className={css.footerActions}>
+        <Link to={back} className="btn btn-secondary" style={{ color: "var(--ink)" }}>Hủy</Link>
+        <button type="submit" className="btn btn-primary" disabled={!route || save.isPending || stops.length === 1}>
+          {save.isPending ? "Đang lưu…" : "Lưu lộ trình"}
+        </button>
+      </div>
+    </form>
   );
 }

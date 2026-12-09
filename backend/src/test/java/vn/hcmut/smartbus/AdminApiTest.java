@@ -117,6 +117,30 @@ class AdminApiTest extends ApiTestSupport {
                 .andExpect(status().isOk());
         mvc.perform(get("/api/v1/admin/routes/" + id).header("Authorization", token))
                 .andExpect(jsonPath("$.name").value("Tuyến đã sửa"));
+        // Per-direction rows of the "Lộ trình theo chiều" and "Lịch chạy" tabs.
+        mvc.perform(get("/api/v1/admin/routes").param("q", "T99").header("Authorization", token))
+                .andExpect(jsonPath("$[0].directions[0].stopCount").value(3))
+                .andExpect(jsonPath("$[0].directions[0].departureCount").value(2))
+                .andExpect(jsonPath("$[0].directions[0].firstDeparture").value("05:00"))
+                .andExpect(jsonPath("$[0].directions[0].lastDeparture").value("05:30"))
+                .andExpect(jsonPath("$[0].directions[0].headwayMinutes").value(30))
+                .andExpect(jsonPath("$[0].directions[1].stopCount").value(2))
+                .andExpect(jsonPath("$[0].directions[1].headwayMinutes").doesNotExist());
+    }
+
+    /** Figma UC-04 "Thêm tuyến": the route is saved first, stops and schedules come later. */
+    @Test
+    void routeWithoutStopsIsSavedButSingleStopDirectionIsNot() throws Exception {
+        String token = adminToken();
+        mvc.perform(post("/api/v1/admin/routes").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"T-EMPTY\",\"name\":\"Tuyến chưa có lộ trình\"}"))
+                .andExpect(status().isCreated());
+        mvc.perform(post("/api/v1/admin/routes").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"code\":\"T-ONE\",\"name\":\"Tuyến một trạm\",\"inbound\":[{\"seq\":1,\"stationId\":1}]}"))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.errors[0].field").value("inbound"));
     }
 
     /** AC-12: a deactivated station disappears for bus users but the record stays. */

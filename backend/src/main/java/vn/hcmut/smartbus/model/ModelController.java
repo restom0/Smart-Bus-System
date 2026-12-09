@@ -1,6 +1,7 @@
 package vn.hcmut.smartbus.model;
 
 import java.io.IOException;
+import java.net.URI;
 import java.util.List;
 
 import org.springframework.http.HttpStatus;
@@ -19,6 +20,7 @@ import vn.hcmut.smartbus.model.ModelDtos.ActivationRow;
 import vn.hcmut.smartbus.model.ModelDtos.ImportResult;
 import vn.hcmut.smartbus.model.ModelDtos.ModelDetail;
 import vn.hcmut.smartbus.model.ModelDtos.ModelSummary;
+import vn.hcmut.smartbus.model.ModelDtos.UploadJob;
 
 /**
  * /api/v1/models — read by Admin and Data Scientist; /api/v1/ds/models — upload (Data Scientist);
@@ -28,9 +30,11 @@ import vn.hcmut.smartbus.model.ModelDtos.ModelSummary;
 public class ModelController {
 
     private final ModelService models;
+    private final ModelUploadJobs uploads;
 
-    public ModelController(ModelService models) {
+    public ModelController(ModelService models, ModelUploadJobs uploads) {
         this.models = models;
+        this.uploads = uploads;
     }
 
     @GetMapping("/api/v1/models")
@@ -53,7 +57,26 @@ public class ModelController {
         return models.history();
     }
 
-    /** UC-07: 201 with the stored model, or 422 listing the failed FR-11 checks (nothing stored). */
+    /**
+     * UC-07 as a background job (used by the web console): 202 with the queued job, 429 when the queue is full.
+     * Poll {@code GET /api/v1/ds/models/uploads/{id}} until the status is DONE (result) or FAILED (error).
+     */
+    @PostMapping("/api/v1/ds/models/uploads")
+    public ResponseEntity<UploadJob> queueUpload(@RequestParam("file") MultipartFile file,
+            @AuthenticationPrincipal Jwt jwt) throws IOException {
+        UploadJob job = uploads.submit(file.getOriginalFilename(), file.getBytes(), jwt.getSubject());
+        return ResponseEntity.accepted().location(URI.create("/api/v1/ds/models/uploads/" + job.id())).body(job);
+    }
+
+    @GetMapping("/api/v1/ds/models/uploads/{jobId}")
+    public UploadJob uploadJob(@PathVariable String jobId, @AuthenticationPrincipal Jwt jwt) {
+        return uploads.get(jobId, jwt.getSubject());
+    }
+
+    /**
+     * UC-07 synchronous (API clients and tests): 201 with the stored model, or 422 listing the failed FR-11 checks
+     * (nothing stored). A large package can keep the request open for minutes; the web console uses the job API.
+     */
     @PostMapping("/api/v1/ds/models")
     public ResponseEntity<ImportResult> upload(@RequestParam("file") MultipartFile file, @AuthenticationPrincipal Jwt jwt)
             throws IOException {

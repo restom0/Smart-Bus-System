@@ -44,6 +44,19 @@ export function dateTime(value: string | null | undefined): string {
   return `${parts.day}/${parts.month}/${parts.year} ${parts.hour}:${parts.minute}`;
 }
 
+/** Figma tables: date on one line, "HH:mm:ss" under it. */
+export function dateAndClock(value: string | null | undefined): [string, string] {
+  const parsed = validDate(value);
+  if (!parsed) return ["—", ""];
+  const parts = dateTimeParts(parsed);
+  return [`${parts.day}/${parts.month}`, clock(parsed)];
+}
+
+/** Counts grouped with a space, as in the Figma tables ("1 000"). */
+export function count(value: number): string {
+  return Math.round(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+}
+
 /** "dd/MM HH:mm" for narrow tables. */
 export function shortDateTime(value: string | null | undefined): string {
   const parsed = validDate(value);
@@ -110,4 +123,21 @@ export function formatMapEtaPill(state?: "MINUTES" | "ARRIVING" | "UNAVAILABLE",
     return minutes <= 0 ? "Xe sắp đến" : `${Math.round(minutes)} phút`;
   }
   return null;
+}
+
+/** One char in, one char out: lower case without Vietnamese accents, so indexes match the original text. */
+function foldChar(char: string): string {
+  const folded = char.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+  return folded.length === 1 ? folded : char.toLowerCase();
+}
+
+/** Splits text around the first accent-insensitive match of query (Figma highlights it in search results). */
+export function splitMatch(text: string, query: string): [string, string, string] | null {
+  const needle = Array.from(query.trim()).map(foldChar).join("").replace(/\s+/g, " ");
+  if (!needle) return null;
+  const chars = Array.from(text);
+  const index = chars.map(foldChar).join("").indexOf(needle);
+  if (index < 0) return null;
+  const end = index + Array.from(needle).length;
+  return [chars.slice(0, index).join(""), chars.slice(index, end).join(""), chars.slice(end).join("")];
 }

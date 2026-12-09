@@ -23,6 +23,9 @@ class TransitApiTest extends ApiTestSupport {
         // Legacy names mix precomposed and combining accents, so compare on the normalised key.
         assertThat(routes.valueStream().map(r -> TextNormalizer.searchKey(r.get("name").asString())))
                 .allMatch(name -> name.contains("ben thanh"));
+        // Route 01 has stops in both directions ("2 chiều" in the result card).
+        assertThat(routes.valueStream().filter(r -> r.get("code").asString().equals("01")).findFirst())
+                .hasValueSatisfying(r -> assertThat(r.get("directionCount").asInt()).isEqualTo(2));
     }
 
     @Test
@@ -38,6 +41,8 @@ class TransitApiTest extends ApiTestSupport {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertThat(stations.size()).isBetween(1, 20);
         assertThat(TextNormalizer.searchKey(stations.get(0).get("name").asString())).contains("cho lon");
+        // Result cards list the routes passing each station ("Tuyến 01 · 56 · 94").
+        assertThat(stations.valueStream().anyMatch(s -> s.get("routeCodes").size() > 0)).isTrue();
     }
 
     @Test

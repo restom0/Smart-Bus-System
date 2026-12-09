@@ -1,16 +1,9 @@
-/* Desktop: header + map split fill exactly one screen; narrow screens scroll as a normal page. */
+/* Header + map split fill exactly one screen at every width (Figma mobile: map with a bottom sheet over it). */
 .shell {
   height: 100vh;
   height: 100dvh;
   display: flex;
   flex-direction: column;
-}
-
-@media (max-width: 900px) {
-  .shell {
-    height: auto;
-    min-height: 100%;
-  }
 }
 
 .header {
@@ -130,6 +123,8 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* Pages without a map split (not found, errors) scroll inside the screen. */
+  overflow-y: auto;
 }
 
 @media (max-width: 760px) {

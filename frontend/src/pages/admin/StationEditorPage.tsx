@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { Alert, Dialog, ErrorAlert, RouteBadge, Spinner, usePageTitle } from "../../components/ui";
@@ -6,13 +6,15 @@ import { useAdminStation, useSaveStation, useSetStationStatus, useStationReferen
 import { ApiError } from "../../lib/api";
 import type { AdminStationRow } from "../../lib/types";
 import css from "../console.module.css";
+import editor from "./RouteDirectionEditor.module.css";
+import danger from "./RouteEditorPage.module.css";
 
 function numberOrNull(value: string): number | null {
   const parsed = Number(value.trim().replace(",", "."));
   return value.trim() === "" || Number.isNaN(parsed) ? null : parsed;
 }
 
-/** UC-04: Full-page station add/edit with danger zone deactivation and unsaved-changes guard (A4). */
+/** Figma "Thêm trạm" (88-3527) / "Sửa trạm" (64-7183): details, referencing routes, deactivate card. */
 export function StationEditorPage() {
   const { stationId } = useParams();
   const id = stationId === undefined ? undefined : Number(stationId);
@@ -34,7 +36,8 @@ function StationFormPage({ station }: { station: AdminStationRow | null }) {
 
   const [code, setCode] = useState(station?.code ?? "");
   const [name, setName] = useState(station?.name ?? "");
-  const [address, setAddress] = useState(station?.address ?? "");
+  // Figma has no address field; keep the stored one so passengers still see it.
+  const address = station?.address ?? "";
   const [lat, setLat] = useState(station ? String(station.lat) : "");
   const [lng, setLng] = useState(station ? String(station.lng) : "");
   const [dirty, setDirty] = useState(false);
@@ -65,98 +68,114 @@ function StationFormPage({ station }: { station: AdminStationRow | null }) {
     );
   };
 
-  const title = station ? `Sửa trạm ${station.name}` : "Thêm trạm";
+  const title = station ? `Sửa trạm ${station.code}` : "Thêm trạm";
   const routes = references.data?.routes ?? [];
+  const field = (key: string, label: string, value: string, set: (v: string) => void, extra: {
+    mono?: boolean; placeholder?: string; decimal?: boolean; maxLength?: number;
+  } = {}) => (
+    <label className="field">
+      {label}
+      <input className={`input${extra.mono ? " mono" : ""}`} value={value} maxLength={extra.maxLength}
+        inputMode={extra.decimal ? "decimal" : undefined} placeholder={extra.placeholder}
+        onChange={(e) => { set(e.target.value); setDirty(true); }}
+        aria-invalid={Boolean(issue(key))} aria-describedby={issue(key) ? `station-${key}-err` : undefined} />
+      {issue(key) && <span id={`station-${key}-err`} className="field-error">{issue(key)}</span>}
+    </label>
+  );
 
   return (
     <>
       <nav className={css.breadcrumb} aria-label="Đường dẫn">
-        <Link to="/admin/data?tab=stations">Dữ liệu xe buýt</Link>
+        <Link to="/admin/data">Dữ liệu xe buýt</Link>
         <span>/</span>
-        <span>{title}</span>
+        <Link to="/admin/data?tab=stations">Trạm</Link>
+        <span>/</span>
+        <span>{station ? "Sửa trạm" : "Thêm trạm"}</span>
       </nav>
       <h1 className="page-title">{title}</h1>
 
-      <form className="stack" style={{ gap: 20, maxWidth: 680 }} onSubmit={submit} noValidate>
-        <section className="card">
-          <h2 className={css.cardTitle}>Thông tin trạm</h2>
-          {save.error instanceof ApiError && save.error.errors.length > 0 && (
-            <Alert tone="bad" title={save.error.message}>Dữ liệu đã nhập được giữ nguyên để sửa.</Alert>
-          )}
-          {save.error && !(save.error instanceof ApiError && save.error.errors.length > 0) && (
-            <ErrorAlert error={save.error} />
-          )}
-          <label className="field">
-            Mã trạm
-            <input className="input mono" value={code} onChange={(e) => { setCode(e.target.value); setDirty(true); }}
-              maxLength={32} aria-invalid={Boolean(issue("code"))}
-              aria-describedby={issue("code") ? "station-code-err" : undefined} placeholder="Q1 029" />
-            {issue("code") && <span id="station-code-err" className="field-error">{issue("code")}</span>}
-          </label>
-          <label className="field">
-            Tên trạm
-            <input className="input" value={name} onChange={(e) => { setName(e.target.value); setDirty(true); }}
-              aria-invalid={Boolean(issue("name"))}
-              aria-describedby={issue("name") ? "station-name-err" : undefined} />
-            {issue("name") && <span id="station-name-err" className="field-error">{issue("name")}</span>}
-          </label>
-          <label className="field">
-            Địa chỉ
-            <input className="input" value={address} onChange={(e) => { setAddress(e.target.value); setDirty(true); }}
-              aria-invalid={Boolean(issue("address"))}
-              aria-describedby={issue("address") ? "station-addr-err" : undefined} />
-            {issue("address") && <span id="station-addr-err" className="field-error">{issue("address")}</span>}
-          </label>
-          <div className="grid-auto" style={{ "--min": "180px" } as CSSProperties}>
-            <label className="field">
-              Vĩ độ
-              <input className="input mono" inputMode="decimal" value={lat}
-                onChange={(e) => { setLat(e.target.value); setDirty(true); }}
-                aria-invalid={Boolean(issue("lat"))}
-                aria-describedby={issue("lat") ? "station-lat-err" : undefined} placeholder="10.7769" />
-              {issue("lat") && <span id="station-lat-err" className="field-error">{issue("lat")}</span>}
-            </label>
-            <label className="field">
-              Kinh độ
-              <input className="input mono" inputMode="decimal" value={lng}
-                onChange={(e) => { setLng(e.target.value); setDirty(true); }}
-                aria-invalid={Boolean(issue("lng"))}
-                aria-describedby={issue("lng") ? "station-lng-err" : undefined} placeholder="106.7009" />
-              {issue("lng") && <span id="station-lng-err" className="field-error">{issue("lng")}</span>}
-            </label>
-          </div>
-          <div className={css.footerActions}>
-            <Link to="/admin/data?tab=stations" className="btn btn-secondary" style={{ color: "var(--ink)" }}>Hủy</Link>
-            <button type="submit" className="btn btn-primary" disabled={save.isPending}>
-              {save.isPending ? "Đang lưu…" : "Lưu trạm"}
-            </button>
-          </div>
-        </section>
+      <form className="stack" onSubmit={submit} noValidate>
+        <div className={css.columns}>
+          <section className="card">
+            <h2 className={css.cardTitle}>Thông tin trạm</h2>
+            {save.error instanceof ApiError && save.error.errors.length > 0 && (
+              <Alert tone="bad" title={save.error.message}>Dữ liệu đã nhập được giữ nguyên để sửa.</Alert>
+            )}
+            {save.error && !(save.error instanceof ApiError && save.error.errors.length > 0) && (
+              <ErrorAlert error={save.error} />
+            )}
+            {field("code", "Mã trạm", code, setCode, { mono: true, placeholder: "Q1 029", maxLength: 32 })}
+            {field("name", "Tên trạm", name, setName)}
+            <div className={editor.twoCols}>
+              {field("lat", "Vĩ độ", lat, setLat, { mono: true, decimal: true, placeholder: "10.7769" })}
+              {field("lng", "Kinh độ", lng, setLng, { mono: true, decimal: true, placeholder: "106.7009" })}
+            </div>
+            {issue("address") && <span className="field-error">{issue("address")}</span>}
+          </section>
 
-        {station && (
-          <section className="card" style={{ borderColor: "var(--danger)" }}>
-            <h2 className={css.cardTitle} style={{ color: "var(--danger)" }}>Vùng nguy hiểm</h2>
+          <section className="card">
+            <h2 className={css.cardTitle}>Lộ trình đang tham chiếu</h2>
+            {station && references.isPending && <Spinner />}
+            {routes.length > 0 && (
+              <>
+                <div className={editor.refHead}><span>Thứ tự</span><span>Tuyến · chiều</span></div>
+                <ul className={editor.stops}>
+                  {routes.map((route) => (
+                    <li key={`${route.routeId}-${route.direction}-${route.seq}`} className={editor.refRow}>
+                      <span className={editor.seq}>{route.seq}</span>
+                      <span className={editor.refName}>{route.code} · {route.directionLabel}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Alert tone="warn" title="Chỉ đọc">
+                  Đổi vị trí trạm sẽ cập nhật bản đồ cho hành khách ở lần tra cứu tiếp theo. Muốn gỡ trạm khỏi lộ trình,
+                  dùng “Ngừng sử dụng trạm” ở cuối trang.
+                </Alert>
+              </>
+            )}
+            {(!station || (!references.isPending && routes.length === 0)) && (
+              <Alert tone="warn" title="Chưa thuộc lộ trình nào">
+                {station ? "Chưa có lộ trình nào tham chiếu trạm này." : "Trạm mới chưa được lộ trình nào tham chiếu."}
+                {" "}Sau khi lưu, thêm trạm vào lộ trình ở tab “Lộ trình theo chiều”.
+              </Alert>
+            )}
+          </section>
+        </div>
+
+        <div className={css.footerActions}>
+          <Link to="/admin/data?tab=stations" className="btn btn-secondary" style={{ color: "var(--ink)" }}>Hủy</Link>
+          <button type="submit" className="btn btn-primary" disabled={save.isPending}>
+            {save.isPending ? "Đang lưu…" : "Lưu trạm"}
+          </button>
+        </div>
+      </form>
+
+      {station && (
+        <section className={`card ${danger.danger}`}>
+          <div className={danger.dangerText}>
+            <h2 className={css.cardTitle} style={{ color: "var(--danger)" }}>
+              {station.status === "ACTIVE" ? "Ngừng sử dụng trạm" : "Trạm đang ngừng sử dụng"}
+            </h2>
             <p className={css.small}>
               {station.status === "ACTIVE"
-                ? "Ngừng sử dụng trạm sẽ ẩn trạm khỏi bản đồ và tìm kiếm của hành khách nhưng vẫn giữ dữ liệu lịch sử."
-                : "Trạm đang ngừng sử dụng. Bạn có thể kích hoạt lại để hiển thị trở lại cho hành khách."}
+                ? `Trạm sẽ ẩn khỏi ứng dụng hành khách và không nhận dữ liệu mới. Dữ liệu cũ vẫn được lưu${
+                  routes.length ? `: ${routes.length} lộ trình đang dùng trạm này cần cập nhật sau đó.` : "."}`
+                : "Trạm đang ẩn khỏi ứng dụng hành khách. Bạn có thể dùng lại trạm."}
             </p>
             <ErrorAlert error={setStatus.error} />
-            <div>
-              {station.status === "ACTIVE" ? (
-                <button type="button" className="btn btn-danger" onClick={() => setConfirmDeactivate(true)}>
-                  Ngừng sử dụng trạm
-                </button>
-              ) : (
-                <button type="button" className="btn btn-secondary" disabled={setStatus.isPending}
-                  onClick={() => setStatus.mutate({ id: station.id, active: true }, { onSuccess: () => navigate("/admin/data?tab=stations") })}>
-                  Dùng lại trạm
-                </button>
-              )}
-            </div>
-          </section>
-        )}
-      </form>
+          </div>
+          {station.status === "ACTIVE" ? (
+            <button type="button" className={`btn ${danger.dangerButton}`} onClick={() => setConfirmDeactivate(true)}>
+              Ngừng sử dụng trạm…
+            </button>
+          ) : (
+            <button type="button" className="btn btn-secondary" disabled={setStatus.isPending}
+              onClick={() => setStatus.mutate({ id: station.id, active: true }, { onSuccess: () => navigate("/admin/data?tab=stations") })}>
+              Dùng lại trạm
+            </button>
+          )}
+        </section>
+      )}
 
       {station && confirmDeactivate && (
         <Dialog danger title={`Ngừng sử dụng trạm ${station.name}?`} onClose={() => setConfirmDeactivate(false)}

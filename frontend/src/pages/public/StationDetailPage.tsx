@@ -3,11 +3,12 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Icon } from "../../components/Icon";
 import { MapSplit } from "../../components/MapSplit";
 import { TransitMap } from "../../components/TransitMap";
-import { Alert, ErrorAlert, Estimate, PositionSourceBadge, RouteBadge, SourceChip, Spinner } from "../../components/ui";
+import { Alert, ErrorAlert, RouteBadge, Spinner } from "../../components/ui";
 import { currentEstimate, useNow } from "../../lib/live";
 import { clock, relativeAge } from "../../lib/format";
 import { useStation, useStationArrivals, useStationMarkers } from "../../lib/queries";
 import styles from "./public.module.css";
+import { StopEta } from "./StopEta";
 
 /** UC-02 / FR-05: routes through the station and, per route and direction, the 3 soonest vehicles. */
 export function StationDetailPage() {
@@ -22,77 +23,70 @@ export function StationDetailPage() {
   if (station.isPending) return <Spinner />;
   if (station.error || !station.data) return <div style={{ padding: 24 }}><ErrorAlert error={station.error} /></div>;
 
+  const groups = arrivals.data?.groups ?? station.data.routes.map((route) => ({
+    routeId: route.routeId, routeCode: route.code, routeName: route.name, direction: route.direction,
+    directionLabel: route.directionLabel, headsign: route.headsign, nextScheduledDeparture: null,
+    arrivals: [], emptyMessage: null,
+  }));
+  const hasSpread = groups.some((g) => g.arrivals.some((a) => a.plusMinusMinutes != null && a.plusMinusMinutes >= 1));
+
   return (
     <MapSplit
       label="Thông tin trạm"
       panel={
         <>
           <div className={styles.heading}>
-            <Link to="/stations" className={styles.backButton} aria-label="Quay lại tìm trạm"><Icon name="back" /></Link>
-            <div className="stack" style={{ gap: 4 }}>
-              <h1 style={{ fontSize: 20, lineHeight: "28px", fontWeight: 700 }}>{station.data.name}</h1>
+            <Link to="/stations" className={styles.backPlain} aria-label="Quay lại tìm trạm"><Icon name="back" /></Link>
+            <div className="stack" style={{ gap: 2, minWidth: 0 }}>
+              <h1 className={styles.pageTitle}>{station.data.name}</h1>
               {station.data.address && <div className={styles.small}>{station.data.address}</div>}
-              <div className="row" style={{ gap: 6, fontSize: 13, color: "var(--muted)" }}>
-                <Icon name="clock" size={16} />Hiển thị lúc <span className="mono">{clock(new Date(now))}</span>
+              <div className="row" style={{ gap: 4, fontSize: 12, color: "var(--muted)" }}>
+                <Icon name="clock" size={14} />Hiển thị lúc <span className="mono" style={{ fontWeight: 600, color: "var(--ink)" }}>{clock(new Date(now))}</span>
               </div>
             </div>
           </div>
+          {hasSpread && <p className={styles.note}>± là sai số ước tính của mô hình cho từng dự đoán.</p>}
           {arrivals.data && !arrivals.data.modelAvailable && (
             <Alert tone="warn" title="Dự đoán tạm thời không khả dụng">Danh sách tuyến và lịch chạy vẫn hiển thị.</Alert>
           )}
           <ErrorAlert error={arrivals.error} onRetry={() => void arrivals.refetch()} />
-          {(arrivals.data?.groups ?? station.data.routes.map((route) => ({
-            routeId: route.routeId, routeCode: route.code, routeName: route.name, direction: route.direction,
-            directionLabel: route.directionLabel, headsign: route.headsign, nextScheduledDeparture: null,
-            arrivals: [], emptyMessage: null,
-          }))).map((group) => (
-            <div key={`${group.routeId}-${group.direction}`} className={styles.group}>
-              <Link to={`/routes/${group.routeId}?direction=${group.direction}`} className="row"
-                style={{ color: "var(--ink)", textDecoration: "none" }}>
+          {groups.map((group) => (
+            <section key={`${group.routeId}-${group.direction}`} className={styles.arrivalGroup}>
+              <Link to={`/routes/${group.routeId}?direction=${group.direction}`} className={styles.arrivalHead}>
                 <RouteBadge code={group.routeCode} small />
-                <span style={{ fontWeight: 600, fontSize: 14 }}>{group.directionLabel} · hướng {group.headsign}</span>
+                <span>{group.directionLabel} · hướng {group.headsign}</span>
               </Link>
               {group.arrivals.map((arrival) => {
                 const estimate = currentEstimate(arrival.state, arrival.etaAt, arrival.validUntil, now, arrival.reason);
+                const stale = estimate.reason === "Dữ liệu xe chưa cập nhật";
                 const content = (
                   <>
                     <span className={styles.grow}>
-                      <span className="mono" style={{ fontWeight: 600, whiteSpace: "nowrap" }}>Xe {arrival.plate}</span>
-                      <span className={styles.small}>
-                        <span className={`live-dot${estimate.reason === "Dữ liệu xe chưa cập nhật" ? " is-stale" : ""}`}
-                          style={{ marginRight: 6, verticalAlign: "middle" }} aria-hidden="true" />
-                        Cập nhật {relativeAge(arrival.observedAt, now)} · {clock(arrival.observedAt)}
+                      <span className={styles.arrivalPlate}>Xe <span className="nowrap">{arrival.plate}</span></span>
+                      <span className={stale ? styles.arrivalAgeStale : styles.arrivalAge}>
+                        Cập nhật {relativeAge(arrival.observedAt, now)}
                       </span>
-                      <PositionSourceBadge source={arrival.source} />
                     </span>
-                    {estimate.state === "UNAVAILABLE" ? (
-                      <span style={{ fontSize: 13, fontWeight: 600, color: "var(--warning)", textAlign: "right" }}>
-                        {estimate.reason}
-                      </span>
-                    ) : (
-                      <span className="stack" style={{ gap: 6, alignItems: "flex-end" }} aria-live="polite">
-                        <Estimate {...estimate} plusMinusMinutes={arrival.plusMinusMinutes} compact />
-                        <SourceChip kind="prediction" />
-                      </span>
-                    )}
+                    <span aria-live="polite"><StopEta estimate={estimate} plusMinus={arrival.plusMinusMinutes} chip /></span>
                   </>
                 );
                 return estimate.state === "UNAVAILABLE" ? (
-                  <div key={arrival.plate} className={styles.arrival}>{content}</div>
+                  <div key={arrival.plate} className={styles.arrivalRow}>{content}</div>
                 ) : (
-                  <Link key={arrival.plate} to={`/vehicles/${encodeURIComponent(arrival.plate)}`} className={styles.arrival}>
+                  <Link key={arrival.plate} to={`/vehicles/${encodeURIComponent(arrival.plate)}`} className={styles.arrivalRow}>
                     {content}
                   </Link>
                 );
               })}
-              {group.emptyMessage && <div className={styles.small}>{group.emptyMessage}</div>}
+              {group.arrivals.length === 0 && (
+                <div className={styles.arrivalEmpty}>{group.emptyMessage ?? "Hiện không có xe đang tới trạm"}</div>
+              )}
               {group.nextScheduledDeparture && (
-                <div className="row" style={{ gap: 8, fontSize: 12 }}>
-                  <SourceChip kind="schedule" />
+                <div className={styles.arrivalEmpty}>
                   Chuyến kế tiếp từ bến đầu <span className="mono" style={{ fontWeight: 600 }}>{group.nextScheduledDeparture}</span>
                 </div>
               )}
-            </div>
+            </section>
           ))}
         </>
       }
@@ -102,6 +96,7 @@ export function StationDetailPage() {
           stations={markers.data}
           selectedStationId={id}
           initialCenter={[station.data.lat, station.data.lng]}
+          legend={false}
           onSelectStation={(stationIdSelected) => navigate(`/stations/${stationIdSelected}`)}
         />
       }

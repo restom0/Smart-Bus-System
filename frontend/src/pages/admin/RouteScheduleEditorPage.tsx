@@ -4,7 +4,10 @@ import { Link, useNavigate, useParams } from "react-router";
 import { Icon } from "../../components/Icon";
 import { Alert, ErrorAlert, Spinner, usePageTitle } from "../../components/ui";
 import { useAdminRoute, useUpdateRouteSchedules } from "../../lib/adminQueries";
+import type { AdminRouteDetail } from "../../lib/types";
 import css from "../console.module.css";
+import styles from "./RouteDirectionEditor.module.css";
+import { DIRECTION_LABELS, RouteDirectionPicker, directionEndpoints } from "./RouteStopsEditorPage";
 
 /** Pure helper so schedule generation can be unit-tested and used directly in the form (A4/A9). */
 export function generateDepartureList(firstTime: string, lastTime: string, headwayMinutes: number): string[] {
@@ -27,53 +30,49 @@ export function generateDepartureList(firstTime: string, lastTime: string, headw
   return out;
 }
 
-/** UC-04: Dedicated per-direction schedule form with generator (first/last/headway) and editable list (A4). */
+/** Figma "Thêm lịch chạy" (144-7982): route, direction and hours on the left; headway and departures on the right. */
 export function RouteScheduleEditorPage() {
   const { routeId, direction } = useParams();
-  const id = Number(routeId);
+  const id = routeId ? Number(routeId) : 0;
   const dir = Number(direction) === 1 ? 1 : 0;
   const route = useAdminRoute(id);
-  const dirLabel = dir === 0 ? "Lượt đi" : "Lượt về";
-  usePageTitle(route.data ? `Lịch chạy tuyến ${route.data.code} (${dirLabel})` : "Sửa lịch chạy");
+  usePageTitle(route.data ? `Lịch chạy tuyến ${route.data.code} (${DIRECTION_LABELS[dir]})` : "Thêm lịch chạy");
 
-  if (route.isPending) return <Spinner />;
-  if (route.error || !route.data) return <ErrorAlert error={route.error} onRetry={() => void route.refetch()} />;
+  if (id && route.isPending) return <Spinner />;
+  if (id && (route.error || !route.data)) return <ErrorAlert error={route.error} onRetry={() => void route.refetch()} />;
 
-  const initial = dir === 0 ? route.data.outboundDepartures : route.data.inboundDepartures;
+  const data = id ? route.data ?? null : null;
   return (
     <ScheduleEditorForm
       key={`${id}-${dir}`}
-      routeId={id}
-      routeCode={route.data.code}
-      routeName={route.data.name}
+      route={data}
       direction={dir}
-      dirLabel={dirLabel}
-      initial={initial}
-      defaultFirst={route.data.operatingStart ?? "05:00"}
-      defaultLast={route.data.operatingEnd ?? "20:00"}
+      initial={!data ? [] : dir === 0 ? data.outboundDepartures : data.inboundDepartures}
     />
   );
 }
 
-function ScheduleEditorForm({ routeId, routeCode, routeName, direction, dirLabel, initial, defaultFirst, defaultLast }: {
-  routeId: number;
-  routeCode: string;
-  routeName: string;
+function medianGap(times: string[]): string {
+  const minutes = times.map((t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)));
+  const gaps = minutes.slice(1).map((m, i) => m - minutes[i]).sort((a, b) => a - b);
+  return gaps.length ? String(gaps[Math.floor(gaps.length / 2)]) : "15";
+}
+
+function ScheduleEditorForm({ route, direction, initial }: {
+  route: AdminRouteDetail | null;
   direction: number;
-  dirLabel: string;
   initial: string[];
-  defaultFirst: string;
-  defaultLast: string;
 }) {
   const navigate = useNavigate();
-  const save = useUpdateRouteSchedules(routeId, direction);
-  const [firstTime, setFirstTime] = useState(initial[0] ?? defaultFirst);
-  const [lastTime, setLastTime] = useState(initial[initial.length - 1] ?? defaultLast);
-  const [headway, setHeadway] = useState("15");
+  const save = useUpdateRouteSchedules(route?.id ?? 0, direction);
+  const [firstTime, setFirstTime] = useState(initial[0] ?? route?.operatingStart ?? "05:00");
+  const [lastTime, setLastTime] = useState(initial[initial.length - 1] ?? route?.operatingEnd ?? "20:00");
+  const [headway, setHeadway] = useState(() => medianGap(initial));
   const [times, setTimes] = useState<string[]>(initial);
   const [newTime, setNewTime] = useState("");
   const [genError, setGenError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const back = "/admin/data?tab=schedules";
 
   useEffect(() => {
     if (!dirty) return;
@@ -85,121 +84,125 @@ function ScheduleEditorForm({ routeId, routeCode, routeName, direction, dirLabel
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
+  const update = (next: string[]) => {
+    setTimes(next);
+    setDirty(true);
+  };
+
   const handleGenerate = () => {
-    const minutes = Number(headway);
-    const generated = generateDepartureList(firstTime, lastTime, minutes);
+    const generated = generateDepartureList(firstTime, lastTime, Number(headway));
     if (generated.length === 0) {
-      setGenError("Kiểm tra giờ đầu, giờ cuối (HH:mm) và giãn cách (từ 1 phút trở lên).");
+      setGenError("Kiểm tra giờ chạy đầu, giờ chạy cuối (HH:mm) và giãn cách (từ 1 phút trở lên).");
       return;
     }
     setGenError(null);
-    setTimes(generated);
-    setDirty(true);
+    update(generated);
   };
 
   const addSingleTime = () => {
     const t = newTime.trim();
     if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(t)) return;
-    const next = Array.from(new Set([...times, t])).sort();
-    setTimes(next);
+    update(Array.from(new Set([...times, t])).sort());
     setNewTime("");
-    setDirty(true);
-  };
-
-  const removeTime = (t: string) => {
-    setTimes(times.filter((item) => item !== t));
-    setDirty(true);
   };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (!route) return;
     save.mutate(times, {
       onSuccess: () => {
         setDirty(false);
-        navigate(`/admin/data?tab=schedules&route=${routeId}`);
+        navigate(back);
       },
     });
   };
 
+  const title = initial.length ? "Sửa lịch chạy" : "Thêm lịch chạy";
   return (
-    <>
+    <form className="stack" onSubmit={submit}>
       <nav className={css.breadcrumb} aria-label="Đường dẫn">
-        <Link to="/admin/data?tab=schedules">Dữ liệu xe buýt</Link>
+        <Link to="/admin/data">Dữ liệu xe buýt</Link>
         <span>/</span>
-        <span>Lịch chạy tuyến {routeCode} · {dirLabel}</span>
+        <Link to={back}>Lịch chạy</Link>
+        <span>/</span>
+        <span>{title}</span>
       </nav>
-      <div>
-        <h1 className="page-title">Lịch chạy tuyến {routeCode} · {dirLabel}</h1>
-        <p className={css.subtitle}>{routeName}</p>
-      </div>
+      <h1 className="page-title">{title}</h1>
 
-      <form className={css.columns} onSubmit={submit}>
+      <div className={css.columns}>
         <section className="card">
-          <h2 className={css.cardTitle}>Tạo nhanh biểu đồ giờ</h2>
-          <div className="grid-auto" style={{ gap: 12 }}>
+          <h2 className={css.cardTitle}>Thông tin lịch chạy</h2>
+          <RouteDirectionPicker route={route} direction={direction} segment="schedules" describe={directionEndpoints} />
+          <label className="field">
+            Áp dụng
+            <input className="input" readOnly value="Mọi ngày trong tuần, ngay khi lưu" />
+          </label>
+          <div className={styles.twoCols}>
             <label className="field">
-              Giờ xuất bến đầu
+              Giờ chạy đầu
               <input className="input mono" value={firstTime} onChange={(e) => setFirstTime(e.target.value)} placeholder="05:00" />
             </label>
             <label className="field">
-              Giờ xuất bến cuối
+              Giờ chạy cuối
               <input className="input mono" value={lastTime} onChange={(e) => setLastTime(e.target.value)} placeholder="20:00" />
             </label>
-            <label className="field">
-              Giãn cách (phút)
-              <input className="input mono" inputMode="numeric" value={headway} onChange={(e) => setHeadway(e.target.value)} placeholder="15" />
-            </label>
-          </div>
-          {genError && <Alert tone="bad" title={genError} />}
-          <div>
-            <button type="button" className="btn btn-secondary" onClick={handleGenerate}>
-              Tạo danh sách giờ
-            </button>
-          </div>
-
-          <div className="row" style={{ gap: 8, paddingTop: 8, borderTop: "1px solid var(--row-line)" }}>
-            <label className="field" style={{ flex: 1 }}>
-              Thêm giờ lẻ (HH:mm)
-              <input className="input mono" value={newTime} onChange={(e) => setNewTime(e.target.value)} placeholder="06:05" />
-            </label>
-            <button type="button" className="btn btn-secondary" style={{ alignSelf: "flex-end" }} onClick={addSingleTime}>
-              <Icon name="plus" size={16} />Thêm
-            </button>
           </div>
         </section>
 
         <section className="card">
-          <div className="spread">
-            <h2 className={css.cardTitle}>Danh sách giờ xuất bến ({times.length} lượt)</h2>
-            {times.length > 0 && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setTimes([]); setDirty(true); }}>
-                Xóa tất cả
-              </button>
-            )}
-          </div>
-          <ErrorAlert error={save.error} />
-          {times.length > 0 ? (
-            <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
-              {times.map((t) => (
-                <span key={t} className="time-chip" style={{ gap: 6 }}>
-                  {t}
-                  <button type="button" aria-label={`Xóa giờ ${t}`} onClick={() => removeTime(t)}
-                    style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, display: "inline-flex" }}>
-                    <Icon name="cross" size={12} />
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : <p className={css.small}>Chưa có giờ xuất bến. Nhập thông số bên trái và bấm “Tạo danh sách giờ”.</p>}
-
-          <div className={css.footerActions}>
-            <Link to={`/admin/data?tab=schedules&route=${routeId}`} className="btn btn-secondary" style={{ color: "var(--ink)" }}>Hủy</Link>
-            <button type="submit" className="btn btn-primary" disabled={save.isPending}>
-              {save.isPending ? "Đang lưu…" : "Lưu lịch chạy"}
+          <h2 className={css.cardTitle}>Giờ xuất bến</h2>
+          <label className="field">
+            Giãn cách (phút)
+            <input className="input mono" inputMode="numeric" value={headway} onChange={(e) => setHeadway(e.target.value)} placeholder="15" />
+          </label>
+          <p className={styles.help}>
+            Tạo chuyến từ giờ đầu, không vượt giờ cuối; tổng chuyến tự tính. Có thể sửa hoặc thêm giờ.
+            Tạo lại sẽ thay danh sách đã chỉnh.
+          </p>
+          {genError && <Alert tone="bad" title={genError} />}
+          <div>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!route} onClick={handleGenerate}>
+              Tạo danh sách giờ
             </button>
           </div>
+          <ErrorAlert error={save.error} />
+          {times.length > 0 && (
+            <>
+              <div className="spread">
+                <strong>{times.length} chuyến</strong>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => update([])}>Xóa tất cả</button>
+              </div>
+              <div className={styles.times}>
+                {times.map((t) => (
+                  <span key={t} className="time-chip" style={{ gap: 6 }}>
+                    {t}
+                    <button type="button" aria-label={`Xóa giờ ${t}`} onClick={() => update(times.filter((item) => item !== t))}
+                      style={{ border: "none", background: "transparent", cursor: "pointer", padding: 0, display: "inline-flex" }}>
+                      <Icon name="cross" size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+              <div className="row" style={{ gap: 8, alignItems: "flex-end" }}>
+                <label className="field" style={{ flex: 1 }}>
+                  Thêm giờ (HH:mm)
+                  <input className="input mono" value={newTime} onChange={(e) => setNewTime(e.target.value)} placeholder="06:05" />
+                </label>
+                <button type="button" className="btn btn-secondary" onClick={addSingleTime}>
+                  <Icon name="plus" size={16} />Thêm
+                </button>
+              </div>
+            </>
+          )}
         </section>
-      </form>
-    </>
+      </div>
+
+      <div className={css.footerActions}>
+        <Link to={back} className="btn btn-secondary" style={{ color: "var(--ink)" }}>Hủy</Link>
+        <button type="submit" className="btn btn-primary" disabled={!route || save.isPending}>
+          {save.isPending ? "Đang lưu…" : "Lưu lịch chạy"}
+        </button>
+      </div>
+    </form>
   );
 }
