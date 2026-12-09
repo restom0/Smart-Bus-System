@@ -66,6 +66,7 @@ export function VehiclePredictionPage() {
   return (
     <MapSplit
       label="Dự đoán theo xe"
+      tabletNarrow={data.state === "NO_POSITION"}
       panel={
         <>
           <div className={styles.heading}>

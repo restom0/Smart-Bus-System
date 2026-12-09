@@ -58,6 +58,18 @@
     border-right: none;
     border-top: 1px solid var(--line-soft);
   }
+
+  /* Figma tablet 61-2062 (UC-03 2a): panel ~43% wide, the rest of the lower half stays plain ground. */
+  .tabletNarrow {
+    background: var(--ground);
+  }
+
+  .tabletNarrow .panel {
+    width: 43%;
+    min-width: 320px;
+    justify-self: start;
+    border-right: 1px solid var(--line-soft);
+  }
 }
 
 @media (max-width: 767px) {
