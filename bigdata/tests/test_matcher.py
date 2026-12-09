@@ -7,6 +7,7 @@ from conftest import MONDAY_0815, fixes_along
 from smartbus_bigdata.stream.matcher import (DUPLICATE, FUTURE, GPS_JUMP, INVALID, MATCHED, OFF_ROUTE, OUTDATED,
                                              OUTSIDE_CITY, UNKNOWN_VEHICLE, Position, ingest)
 from smartbus_ml.geo import Shape, haversine_m
+from smartbus_ml.gps import MAX_SPEED_KMH
 from smartbus_ml.labels import _speeds
 from smartbus_ml.transit import DirectionShape, Network, Stop
 
@@ -58,7 +59,7 @@ def test_missing_speed_equals_batch_across_micro_batches(network):
     accepted = pd.concat([first, second], ignore_index=True)
     expected = _speeds(accepted["ts"].to_numpy(), accepted["dist_along"].to_numpy(), fixes["speed_kmh"].to_numpy())
     np.testing.assert_allclose(accepted["speed_kmh"], expected)
-    assert accepted["speed_kmh"].iat[0] == 0.0 and accepted["speed_kmh"].iat[4] == 90.0
+    assert accepted["speed_kmh"].iat[0] == 0.0 and accepted["speed_kmh"].iat[4] == min(110.0, MAX_SPEED_KMH)  # a valid reported speed is kept
 
 
 def test_a_bus_on_several_routes_is_matched_on_the_one_it_drives(network):
