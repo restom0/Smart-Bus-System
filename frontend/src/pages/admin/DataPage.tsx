@@ -395,7 +395,7 @@ function RouteDataTab({ mode }: { mode: "stops" | "schedules" }) {
   );
   const chieu = (row: DirectionRow) => (mode === "stops"
     ? `${row.summary.label} · ${row.summary.firstStop ?? "—"} → ${row.summary.lastStop ?? "—"}`
-    : `${row.summary.label} · Mọi ngày`);
+    : `${row.summary.label} · Thứ 2 – Chủ nhật`);
   const hours = (row: DirectionRow) => `${row.summary.firstDeparture ?? "—"} – ${row.summary.lastDeparture ?? "—"}`;
   const trips = (row: DirectionRow) => `${row.summary.departureCount} chuyến`
     + (row.summary.headwayMinutes != null ? ` · ${row.summary.headwayMinutes} phút` : "");

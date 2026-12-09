@@ -6,6 +6,7 @@ import { Alert, DataView, Dialog, EmptyState, ErrorAlert, KeyValues, Spinner, us
 import {
   useActivateModel, useActivations, useCurrentTestSet, useModelDetail, useModels, useRollbackModel,
 } from "../../lib/adminQueries";
+import { ApiError } from "../../lib/api";
 import { algorithmName } from "../../lib/catalog";
 import { bytes, dateTime, metric } from "../../lib/format";
 import { JOB_STATUS, modelState } from "../../lib/labels";
@@ -220,7 +221,24 @@ export function ModelsPage() {
         ) : <p className={css.small}>Chưa có lần kích hoạt nào.</p>}
       </section>
 
-      {candidate && (
+      {candidate && activate.isError && (
+        // Figma 75-345 "Không kích hoạt được": nothing changed, the active version keeps serving.
+        <Dialog wide title={`Không kích hoạt được ${candidate.code}`}
+          onClose={() => { activate.reset(); setCandidateId(null); setReason(""); }}
+          subtitle={`${trialFailed(activate.error) ? `Chạy thử ${candidate.code} trên dữ liệu mẫu bị lỗi nên chưa kích hoạt. ` : ""}${
+            active ? `${active.code} vẫn đang phục vụ, ` : ""}không có thay đổi nào được áp dụng.`}>
+          <Comparison active={active ?? null} candidate={candidate} currentTestSet={currentTestSet.data ?? null} />
+          <ErrorAlert error={activate.error} />
+          <div className={css.footerActions}>
+            <button type="button" className="btn btn-primary"
+              onClick={() => { activate.reset(); setCandidateId(null); setReason(""); }}>
+              Về danh sách phiên bản
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      {candidate && !activate.isError && (
         <Dialog wide title={`Kích hoạt ${candidate.code}?`} onClose={() => { setCandidateId(null); setReason(""); }}
           subtitle={`Mọi yêu cầu dự đoán sau thời điểm chuyển sẽ dùng ${candidate.code}.`}>
           <Comparison active={active ?? null} candidate={candidate} currentTestSet={currentTestSet.data ?? null} />
@@ -229,22 +247,17 @@ export function ModelsPage() {
             <input className="input" value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder="Ví dụ: MAE giảm 0.35 phút trên bộ test hiện hành" maxLength={300} />
           </label>
-          <p className={css.small}>
-            Hệ thống chạy thử {candidate.code} trên mẫu đầu vào chuẩn trước khi chuyển; nếu lỗi,
-            {active ? ` ${active.code}` : " hệ thống"} tiếp tục phục vụ như cũ.
-          </p>
-          <ErrorAlert error={activate.error} onRetry={() => activate.mutate(
-            { modelId: candidate.id, expectedActivationId, reason },
-            { onSuccess: () => { setSuccessMsg(`Đã kích hoạt phiên bản ${candidate.code}`); setCandidateId(null); setReason(""); } },
-          )} />
+          <Alert tone="info" title={`Hệ thống chạy thử ${candidate.code} trên mẫu đầu vào chuẩn trước khi chuyển. Nếu lỗi, ${
+            active ? active.code : "phiên bản đang dùng"} tiếp tục phục vụ.`} />
           <div className={css.footerActions}>
             <button type="button" className="btn btn-secondary" onClick={() => { setCandidateId(null); setReason(""); }}>Hủy</button>
             <button type="button" className="btn btn-primary" disabled={activate.isPending || !inSync}
+              aria-busy={activate.isPending}
               onClick={() => activate.mutate(
                 { modelId: candidate.id, expectedActivationId, reason },
                 { onSuccess: () => { setSuccessMsg(`Đã kích hoạt phiên bản ${candidate.code}`); setCandidateId(null); setReason(""); } },
               )}>
-              {activate.isPending ? "Đang kích hoạt…" : `Kích hoạt ${candidate.code}`}
+              {activate.isPending ? <><span className="spinner" aria-hidden="true" />Đang kích hoạt…</> : `Kích hoạt ${candidate.code}`}
             </button>
           </div>
         </Dialog>
@@ -268,10 +281,8 @@ export function ModelsPage() {
               placeholder="Ví dụ: Phát hiện sai số tăng bất thường trên tuyến 01" maxLength={300} />
           </label>
           {previousCode && (
-            <p className={css.small}>
-              Hệ thống chạy thử {previousCode} trên mẫu đầu vào chuẩn trước khi chuyển; nếu lỗi,
-              {active ? ` ${active.code}` : " hệ thống"} tiếp tục phục vụ như cũ. Lần khôi phục được ghi vào lịch sử kích hoạt.
-            </p>
+            <Alert tone="info" title={`Hệ thống chạy thử ${previousCode} trên mẫu đầu vào chuẩn khi chuyển. Nếu lỗi, ${
+              active ? active.code : "phiên bản đang dùng"} tiếp tục phục vụ.`} />
           )}
           <ErrorAlert error={rollback.error} onRetry={() => rollback.mutate(
             { expectedActivationId, reason },
@@ -280,11 +291,12 @@ export function ModelsPage() {
           <div className={css.footerActions}>
             <button type="button" className="btn btn-secondary" onClick={() => { setRollingBack(false); setReason(""); }}>Hủy</button>
             <button type="button" className="btn btn-primary" disabled={rollback.isPending || !previousCode}
+              aria-busy={rollback.isPending}
               onClick={() => rollback.mutate(
                 { expectedActivationId, reason },
                 { onSuccess: () => { setSuccessMsg(`Đã khôi phục phiên bản ${previousCode ?? ""}`); setRollingBack(false); setReason(""); } },
               )}>
-              {rollback.isPending ? "Đang khôi phục…" : previousCode ? `Khôi phục ${previousCode}` : "Khôi phục"}
+              {rollback.isPending ? <><span className="spinner" aria-hidden="true" />Đang khôi phục…</> : previousCode ? `Khôi phục ${previousCode}` : "Khôi phục"}
             </button>
           </div>
         </Dialog>
@@ -415,4 +427,9 @@ function Comparison({ active, candidate, currentTestSet }: {
       )}
     </div>
   );
+}
+
+/** The server's trial run on the standard sample failed (as opposed to a stale history or a missing evaluation). */
+function trialFailed(error: unknown) {
+  return error instanceof ApiError && error.errors.some((issue) => issue.field === "model");
 }

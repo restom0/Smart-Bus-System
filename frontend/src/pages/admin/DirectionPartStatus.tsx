@@ -36,7 +36,7 @@ export function DirectionPartDanger({ route, direction, part, back }: {
   const name = `${route.code} · ${DIRECTION_LABELS[direction]}`;
   const departures = (direction === 0 ? route.outboundDepartures : route.inboundDepartures).length;
   const references = stops
-    ? [`Tuyến · ${route.name}`, ...(departures > 0 ? ["Lịch chạy · Mọi ngày"] : [])]
+    ? [`Tuyến · ${route.name}`, ...(departures > 0 ? ["Lịch chạy · Thứ 2 – Chủ nhật"] : [])]
     : [`Tuyến · ${route.name}`, `Lộ trình · ${DIRECTION_LABELS[direction]}`];
   const kind = stops ? "stops" : "schedule";
 

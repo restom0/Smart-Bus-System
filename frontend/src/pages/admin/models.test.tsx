@@ -125,3 +125,33 @@ describe("UC-09 step 2: metrics shown with the test set version that produced th
       .toBeInTheDocument();
   });
 });
+
+describe("Figma 75-345: an activation whose trial run fails", () => {
+  it("says nothing changed, keeps the active version and offers only the way back", async () => {
+    serve((method, path) => {
+      if (path === "/api/v1/models") {
+        return { body: [model(1, "rf-1", true, snapshot(2, 999, 1.4)), model(2, "rf-2", false, snapshot(2, 999, 1.2))] };
+      }
+      if (path === "/api/v1/models/activations") return { body: [activation(1, null, "rf-1")] };
+      if (method === "POST") {
+        return {
+          status: 422,
+          body: { code: "VALIDATION", message: "Nạp hoặc chạy thử lỗi, giữ phiên bản đang kích hoạt",
+            errors: [{ field: "model", message: "3/50 mẫu trả NaN" }] },
+        };
+      }
+      return { body: CURRENT_V2 };
+    });
+    renderPage();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Kích hoạt" }))[0]);
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Kích hoạt rf-2?" }))
+      .getByRole("button", { name: "Kích hoạt rf-2" }));
+
+    const failed = await screen.findByRole("dialog", { name: "Không kích hoạt được rf-2" });
+    expect(within(failed).getByText("Chạy thử rf-2 trên dữ liệu mẫu bị lỗi nên chưa kích hoạt. "
+      + "rf-1 vẫn đang phục vụ, không có thay đổi nào được áp dụng.")).toBeInTheDocument();
+    expect(within(failed).getByText("3/50 mẫu trả NaN")).toBeInTheDocument();
+    fireEvent.click(within(failed).getByRole("button", { name: "Về danh sách phiên bản" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});

@@ -137,7 +137,7 @@ function ScheduleEditorForm({ route, direction, initial }: {
           <RouteDirectionPicker route={route} direction={direction} segment="schedules" describe={directionEndpoints} />
           <label className="field">
             Áp dụng
-            <input className="input" readOnly value="Mọi ngày trong tuần, ngay khi lưu" />
+            <input className="input" readOnly value="Thứ 2 – Chủ nhật, ngay khi lưu" />
           </label>
           <div className={styles.twoCols}>
             <label className="field">
