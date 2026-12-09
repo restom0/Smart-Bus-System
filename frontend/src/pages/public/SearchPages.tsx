@@ -1,4 +1,4 @@
-import { useDeferredValue } from "react";
+import { useDeferredValue, useMemo } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { Icon } from "../../components/Icon";
@@ -6,7 +6,8 @@ import { MapSplit } from "../../components/MapSplit";
 import { TransitMap } from "../../components/TransitMap";
 import { ErrorAlert, RouteBadge, Spinner, usePageTitle } from "../../components/ui";
 import { splitMatch } from "../../lib/format";
-import { useRouteSearch, useStationMarkers, useStationSearch } from "../../lib/queries";
+import { decodePolyline } from "../../lib/polyline";
+import { useRoutes, useRouteSearch, useStationMarkers, useStationSearch } from "../../lib/queries";
 import styles from "./public.module.css";
 
 function Highlight({ text, query }: { text: string; query: string }) {
@@ -32,6 +33,16 @@ export function RouteSearchPage() {
   const query = useDeferredValue(params.get("q") ?? "");
   const routes = useRouteSearch(query);
   const markers = useStationMarkers();
+  // Figma 2-151: the first matching routes are drawn on the map.
+  const shown = useRoutes((routes.data ?? []).slice(0, 3).map((route) => route.id));
+  const lineKey = shown.map((q) => q.dataUpdatedAt).join(",");
+  const lines = useMemo(() => shown.flatMap((q) => {
+    const direction = q.data?.directions[0];
+    if (!direction) return [];
+    const decoded = direction.path ? decodePolyline(direction.path) : direction.stops.map((s) => [s.lat, s.lng] as [number, number]);
+    return decoded.length > 1 ? [decoded] : [];
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [lineKey]);
   return (
     <MapSplit
       label="Tìm tuyến"
@@ -72,7 +83,7 @@ export function RouteSearchPage() {
           )}
         </>
       }
-      map={<TransitMap label="Bản đồ các trạm" stations={markers.data} legend={false} />}
+      map={<TransitMap label="Bản đồ các trạm" stations={markers.data} legend={false} paths={lines.length ? lines : undefined} />}
     />
   );
 }
@@ -104,7 +115,7 @@ export function StationSearchPage() {
                 <ul className={styles.results} aria-label="Kết quả tìm trạm">
                   {stations.data?.map((station, index) => (
                     <li key={station.id}>
-                      <Link to={`/stations/${station.id}`} className={styles.resultCard}>
+                      <Link to={`/stations/${station.id}`} className={index === 0 ? `${styles.resultCard} ${styles.resultCardFirst}` : styles.resultCard}>
                         <span className={styles.letter}>{letter(index)}</span>
                         <span className={styles.grow}>
                           <span className={styles.resultName}><Highlight text={station.name} query={query} /></span>

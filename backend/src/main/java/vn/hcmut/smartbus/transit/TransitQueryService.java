@@ -62,10 +62,18 @@ public class TransitQueryService {
                         .filter(row -> row.getCount() > 0)
                         .collect(Collectors.groupingBy(RouteStopRepository.RouteDirectionStopCount::getRouteId,
                                 Collectors.counting()));
+        Map<Long, RouteScheduleRepository.ScheduleSpan> spans = found.isEmpty() ? Map.of()
+                : schedules.findSpans(found.stream().map(Route::getId).toList()).stream()
+                        .collect(Collectors.toMap(RouteScheduleRepository.ScheduleSpan::getRouteId,
+                                Function.identity()));
         return found.stream()
-                .map(route -> new RouteSummary(route.getId(), route.getCode(), route.getName(),
-                        format(route.getOperatingStart()), format(route.getOperatingEnd()), route.getTicketPrice(),
-                        directionCounts.getOrDefault(route.getId(), 0L).intValue()))
+                .map(route -> {
+                    RouteScheduleRepository.ScheduleSpan span = spans.get(route.getId());
+                    return new RouteSummary(route.getId(), route.getCode(), route.getName(),
+                            format(span != null ? span.getFirst() : route.getOperatingStart()),
+                            format(span != null ? span.getLast() : route.getOperatingEnd()), route.getTicketPrice(),
+                            directionCounts.getOrDefault(route.getId(), 0L).intValue());
+                })
                 .toList();
     }
 
@@ -96,7 +104,14 @@ public class TransitQueryService {
     @Cacheable(value = PlatformConfig.ROUTE_DETAIL_CACHE, key = "#routeId")
     public RouteDetail routeDetail(long routeId) {
         Route route = activeRoute(routeId);
-        Map<Integer, List<String>> departures = schedules.findByRouteIdOrderByDirectionAscDepartureTimeAsc(routeId)
+        List<RouteSchedule> routeSchedules = schedules.findByRouteIdOrderByDirectionAscDepartureTimeAsc(routeId);
+        // The hours shown to passengers are the span of the departures they see in the timetable, so the two
+        // always agree; the route's declared hours are only a fallback for routes without a timetable.
+        LocalTime first = routeSchedules.stream().map(RouteSchedule::getDepartureTime).min(Comparator.naturalOrder())
+                .orElse(route.getOperatingStart());
+        LocalTime last = routeSchedules.stream().map(RouteSchedule::getDepartureTime).max(Comparator.naturalOrder())
+                .orElse(route.getOperatingEnd());
+        Map<Integer, List<String>> departures = routeSchedules
                 .stream()
                 .collect(Collectors.groupingBy(RouteSchedule::getDirection,
                         Collectors.mapping(schedule -> format(schedule.getDepartureTime()), Collectors.toList())));
@@ -107,7 +122,7 @@ public class TransitQueryService {
         }
         return new RouteDetail(route.getId(), route.getCode(), route.getName(), route.getRouteType(),
                 route.getOperatorName(), route.getTicketPrice(), route.getDistanceM(), route.getTripMinutes(),
-                route.getHeadway(), format(route.getOperatingStart()), format(route.getOperatingEnd()),
+                route.getHeadway(), format(first), format(last),
                 route.getColor(), directions);
     }
 

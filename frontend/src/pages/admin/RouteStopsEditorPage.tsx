@@ -131,7 +131,7 @@ function StopsEditorForm({ route, direction, initial }: {
     save.mutate(stops.map((s, index) => ({ seq: index + 1, stationId: s.stationId })), {
       onSuccess: () => {
         setDirty(false);
-        navigate(back);
+        navigate(back, { state: { saved: `${route.code} · ${DIRECTION_LABELS[direction]}`, kind: "stops" } });
       },
     });
   };

@@ -383,6 +383,13 @@
 .jobStatus { grid-area: status; justify-self: end; }
 
 @media (max-width: 599px) {
+  /* Long buttons in a banner (rollback with a version code) take the full width and wrap instead of overflowing. */
+  .banner > :global(.btn) {
+    width: 100%;
+    white-space: normal;
+    text-align: center;
+  }
+
   .jobRow {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "code status" "text text";

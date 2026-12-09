@@ -567,6 +567,13 @@
   font-weight: 700;
 }
 
+.resultCardFirst {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* Figma 2-641: the first result is the one framed on the map, marked in orange in the list and on the map. */
+.resultCardFirst .letter,
 .resultCard:hover .letter {
   background: var(--accent);
   color: var(--ink);

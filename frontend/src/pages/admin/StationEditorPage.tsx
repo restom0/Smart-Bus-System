@@ -62,7 +62,7 @@ function StationFormPage({ station }: { station: AdminStationRow | null }) {
       {
         onSuccess: () => {
           setDirty(false);
-          navigate("/admin/data?tab=stations");
+          navigate("/admin/data?tab=stations", { state: { saved: code.trim(), created: !station, kind: "station" } });
         },
       },
     );

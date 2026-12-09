@@ -23,11 +23,33 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "schedules", label: "Lịch chạy" },
 ];
 
+/** Set by the editors when they navigate back here, so the admin sees what was saved (Figma 144-24931). */
+type SavedState = { saved?: string; created?: boolean; kind?: "route" | "station" | "stops" | "schedule" };
+
+const OK_TEXT = "Hành khách thấy dữ liệu mới ngay khi tra cứu.";
+
+function SavedNotice({ saved, created, kind = "route" }: { saved: string; created?: boolean; kind?: SavedState["kind"] }) {
+  if (kind === "station") {
+    return created ? (
+      <Alert tone="info" title={`Đã thêm trạm ${saved}`}>
+        Trạm chưa thuộc lộ trình nào. Hãy thêm trạm vào lộ trình ở tab “Lộ trình theo chiều”.
+      </Alert>
+    ) : <Alert tone="ok" title={`Đã lưu trạm ${saved}`}>{OK_TEXT}</Alert>;
+  }
+  if (kind === "stops") return <Alert tone="ok" title={`Đã lưu lộ trình ${saved}`}>{OK_TEXT}</Alert>;
+  if (kind === "schedule") return <Alert tone="ok" title={`Đã lưu lịch chạy ${saved}`}>{OK_TEXT}</Alert>;
+  return created ? (
+    <Alert tone="info" title={`Đã thêm tuyến ${saved}`}>
+      Tuyến chưa có lộ trình và lịch chạy. Hãy thêm lộ trình ở tab “Lộ trình theo chiều”, rồi thêm lịch chạy.
+    </Alert>
+  ) : <Alert tone="ok" title={`Đã lưu tuyến ${saved}`}>{OK_TEXT}</Alert>;
+}
+
 /** UC-04 / FR-07: routes, stations, ordered stops per direction and timetables. */
 export function DataPage() {
   usePageTitle("Dữ liệu xe buýt");
   const [params, setParams] = useSearchParams();
-  const savedState = useLocation().state as { saved?: string; created?: boolean } | null;
+  const savedState = useLocation().state as SavedState | null;
   const saved = savedState?.saved;
   const tab = TABS.find((item) => item.id === params.get("tab"))?.id ?? "routes";
   return (
@@ -47,11 +69,7 @@ export function DataPage() {
           <Link to="/admin/schedules/new" className="btn btn-primary"><Icon name="plus" />Thêm lịch chạy</Link>
         )}
       </div>
-      {saved && (savedState?.created ? (
-        <Alert tone="info" title={`Đã thêm tuyến ${saved}`}>
-          Tuyến chưa có lộ trình và lịch chạy. Hãy thêm lộ trình ở tab “Lộ trình theo chiều”, rồi thêm lịch chạy.
-        </Alert>
-      ) : <Alert tone="ok" title={`Đã lưu tuyến ${saved}`}>Hành khách thấy dữ liệu mới ngay khi tra cứu.</Alert>)}
+      {saved && <SavedNotice saved={saved} created={savedState?.created} kind={savedState?.kind} />}
       <div className={css.tabs} role="tablist" aria-label="Loại dữ liệu">
         {TABS.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={item.id === tab}

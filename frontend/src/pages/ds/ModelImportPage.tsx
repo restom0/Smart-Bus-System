@@ -42,6 +42,8 @@ export function ModelImportPage() {
   const [fileName, setFileName] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<Attempt[]>(readAttempts);
   const result = upload.data;
+  // The upload response is a snapshot; follow the model list so the state label moves on to "Đã đánh giá".
+  const savedModel = result?.model ? models.data?.find((model) => model.id === result.model?.id) ?? result.model : null;
 
   const send = (file: File) => {
     setFileName(file.name);
@@ -91,8 +93,8 @@ export function ModelImportPage() {
               <Checks items={result.checks} />
               {result.accepted && result.model ? (
                 <>
-                  <Alert tone="ok" title={`Đã lưu ${result.model.code} · ${modelState(result.model).label}`}>
-                    {result.evaluationNote}
+                  <Alert tone="ok" title={`Đã lưu ${result.model.code} · ${modelState(savedModel ?? result.model).label}`}>
+                    {result.evaluationNote} Phiên bản đang kích hoạt không đổi.
                   </Alert>
                   <KeyValues items={[
                     { label: "Thuật toán", value: result.model.algorithm },

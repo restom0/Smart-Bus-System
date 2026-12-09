@@ -13,6 +13,14 @@ import type { StopPrediction } from "../../lib/types";
 import styles from "./public.module.css";
 import { StopEta } from "./StopEta";
 
+/** Straight-line distance in metres, enough to keep map labels apart. */
+function metersBetween(a: readonly [number, number], b: readonly [number, number]): number {
+  const toRad = Math.PI / 180;
+  const x = (b[1] - a[1]) * toRad * Math.cos(((a[0] + b[0]) / 2) * toRad);
+  const y = (b[0] - a[0]) * toRad;
+  return Math.hypot(x, y) * 6_371_000;
+}
+
 const STATE_TEXT: Record<string, { tone: "warn" | "bad"; title: string; body?: string }> = {
   NO_POSITION: { tone: "warn", title: "Chưa lấy được vị trí xe", body: "Chưa nhận được vị trí của xe nên chưa dự đoán được giờ đến. Thông tin tuyến và trạm vẫn hiển thị bình thường." },
   STALE_POSITION: { tone: "warn", title: "Dữ liệu xe chưa cập nhật", body: "Không hiển thị số phút khi vị trí cũ hơn 120 giây." },
@@ -50,6 +58,22 @@ export function VehiclePredictionPage() {
   const bySeq = new Map<number, StopPrediction>((prediction.data?.stops ?? []).map((stop) => [stop.seq, stop]));
   const firstAhead = prediction.data?.stops[0]?.seq ?? (live?.nextStopSeq ?? Number.MAX_SAFE_INTEGER);
   const [showPassed, setShowPassed] = useState(false);
+  // Figma 2-449: the route behind the bus is grey, and the next stops after the first carry ETA pills on the map.
+  const tracking = prediction.data?.state === "OK" && Boolean(live) && !liveStale;
+  const passedStopIds = tracking ? direction?.stops.filter((stop) => stop.seq < firstAhead).map((stop) => stop.stationId) : undefined;
+  // At most two pills, each at least ~700 m from the bus and from the previous pill, so they never overlap.
+  const stopLabels: { id: number; label: string }[] = [];
+  let lastPoint = live ? [live.lat, live.lng] as const : null;
+  for (const stop of tracking ? (prediction.data?.stops ?? []).slice(1) : []) {
+    if (stopLabels.length >= 2 || !lastPoint) break;
+    const station = direction?.stops.find((s) => s.seq === stop.seq);
+    if (!station || metersBetween(lastPoint, [station.lat, station.lng]) < 700) continue;
+    const estimate = currentEstimate(stop.state, stop.etaAt, prediction.data?.validUntil ?? null, now, stop.message);
+    const label = formatMapEtaPill(estimate.state, estimate.minutes);
+    if (!label) continue;
+    stopLabels.push({ id: station.stationId, label });
+    lastPoint = [station.lat, station.lng];
+  }
 
   if (prediction.isPending) return <Spinner />;
   if (!prediction.data) {
@@ -171,6 +195,8 @@ export function VehiclePredictionPage() {
       map={
         <TransitMap label={`Vị trí xe ${data.plate}`} path={path}
           routeStops={routeStops}
+          passedPoint={tracking && live ? [live.lat, live.lng] : undefined}
+          passedStopIds={passedStopIds} stopLabels={stopLabels.length ? stopLabels : undefined}
           vehicles={mapVehicles} legend={false}
           onSelectStation={(stationId) => navigate(`/stations/${stationId}`)} />
       }

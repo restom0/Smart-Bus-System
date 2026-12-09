@@ -48,6 +48,15 @@ export interface TransitMapProps {
   notice?: { title: string; body: string };
   /** Search results drawn as lettered markers matching the result list (Figma mobile 4-637). */
   results?: (MapStation & { letter: string })[];
+  /** Name labels on the first and last route stop (Figma route 2-249: "Bến Thành", "Bến xe Chợ Lớn"). */
+  terminalLabels?: boolean;
+  /** Where the bus is: the route before it and the stops already passed turn grey (Figma vehicle 2-449). */
+  passedPoint?: [number, number];
+  passedStopIds?: number[];
+  /** ETA pills on route stops ahead of the bus ("4 phút", Figma vehicle 2-449). */
+  stopLabels?: { id: number; label: string }[];
+  /** Extra route lines without stops, e.g. the first route search results (Figma 2-151). */
+  paths?: [number, number][][];
 }
 
 const HCMC: [number, number] = [10.7769, 106.7009];
@@ -61,7 +70,21 @@ export const CLUSTER_BELOW_ZOOM = DEFAULT_ZOOM;
 export const VIEWPORT_PAD = 0.1;
 const CLUSTER_MIN_VISIBLE = 40;
 const HCMC_BOUNDS: L.LatLngBoundsExpression = [[10.25, 106.25], [11.25, 107.15]];
-const COLORS = { primary: "#0b5fa5", muted: "#4e5d6c", accent: "#f2a33a", ink: "#0f1e2e" };
+const COLORS = { primary: "#0b5fa5", muted: "#4e5d6c", accent: "#f2a33a", ink: "#0f1e2e", passed: "#a9b4bf" };
+
+/** The part of the route behind a point: path vertices up to the one nearest the point, then the point itself. */
+function pathUpTo(path: [number, number][], point: [number, number]): [number, number][] {
+  let best = 0;
+  let bestDist = Infinity;
+  path.forEach(([lat, lng], index) => {
+    const d = (lat - point[0]) ** 2 + (lng - point[1]) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = index;
+    }
+  });
+  return [...path.slice(0, best + 1), point];
+}
 
 export interface MapBoundsBox {
   south: number;
@@ -184,7 +207,10 @@ function vehicleDivIcon(stale: boolean, etaLabel?: string | null): L.DivIcon {
   });
 }
 
-function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSelectStation, onSelectVehicle, results }: TransitMapProps) {
+function Layers({
+  stations, routeStops, path, vehicles, selectedStationId, onSelectStation, onSelectVehicle, results,
+  terminalLabels, passedPoint, passedStopIds, stopLabels, paths,
+}: TransitMapProps) {
   const map = useMap();
   const renderer = useMemo(() => L.canvas({ padding: 0.5 }), []);
   // Latest click handlers and lookup tables, so selection or refetch never rebuilds all station markers.
@@ -282,24 +308,62 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
     };
   }, [map, renderer, stations, routeStops, viewport]);
 
+  // Arrays from the page are rebuilt on every render; key them so the route layer redraws only on real changes.
+  const passedKey = passedStopIds?.join(",") ?? "";
+  const labelKey = stopLabels?.map((s) => `${s.id}:${s.label}`).join(",") ?? "";
+  const passedLat = passedPoint?.[0];
+  const passedLng = passedPoint?.[1];
   useEffect(() => {
     const layer = L.layerGroup();
+    const passed = new Set(passedKey ? passedKey.split(",").map(Number) : []);
+    const labels = new Map(stopLabels?.map((s) => [s.id, s.label]));
     if (path && path.length > 1) {
       L.polyline(path, { color: COLORS.primary, weight: 5, opacity: 0.9 }).addTo(layer);
+      if (passedLat != null && passedLng != null) {
+        const behind = pathUpTo(path, [passedLat, passedLng]);
+        if (behind.length > 1) L.polyline(behind, { color: COLORS.passed, weight: 5, opacity: 1 }).addTo(layer);
+      }
     }
-    for (const stop of routeStops ?? []) {
-      L.circleMarker([stop.lat, stop.lng], {
-        renderer, radius: 6, color: COLORS.primary, weight: 3, fillColor: "#fff", fillOpacity: 1,
-      })
-        .bindTooltip(safeTooltipContent(stop.name))
-        .on("click", () => handlers.current.onSelectStation?.(stop.id))
-        .addTo(layer);
-    }
+    const stops = routeStops ?? [];
+    stops.forEach((stop, index) => {
+      const isPassed = passed.has(stop.id);
+      const marker = L.circleMarker([stop.lat, stop.lng], {
+        renderer, radius: 6, color: isPassed ? COLORS.passed : COLORS.primary, weight: 3, fillColor: "#fff", fillOpacity: 1,
+      }).on("click", () => handlers.current.onSelectStation?.(stop.id));
+      const label = labels.get(stop.id);
+      const terminal = terminalLabels && (index === 0 || index === stops.length - 1) && stop.id !== selectedStationId;
+      if (label) {
+        marker.bindTooltip(safeTooltipContent(label), { permanent: true, direction: "bottom", offset: [0, 8], className: "map-eta-pill" });
+      } else if (terminal) {
+        marker.bindTooltip(safeTooltipContent(stop.name), { permanent: true, direction: "auto", offset: [10, 0], className: "map-terminal-label" });
+      } else {
+        marker.bindTooltip(safeTooltipContent(stop.name));
+      }
+      marker.addTo(layer);
+    });
     layer.addTo(map);
     return () => {
       layer.remove();
     };
-  }, [map, renderer, path, routeStops]);
+    // stopLabels is read through labelKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map, renderer, path, routeStops, passedKey, labelKey, passedLat, passedLng, terminalLabels, selectedStationId]);
+
+  useEffect(() => {
+    if (!paths?.length) return;
+    const layer = L.layerGroup();
+    for (const line of paths) L.polyline(line, { color: COLORS.primary, weight: 4, opacity: 0.85 }).addTo(layer);
+    layer.addTo(map);
+    if (!path || path.length < 2) {
+      showWhenSized(() => map.fitBounds(L.latLngBounds(paths.flat()), {
+        paddingTopLeft: [32, 32], paddingBottomRight: [32, 40 + sheetInset(map.getContainer())], maxZoom: 16,
+        animate: !prefersReducedMotion(),
+      }));
+    }
+    return () => {
+      layer.remove();
+    };
+  }, [map, paths, path, showWhenSized]);
 
   // Frame the route only when its geometry changes, not on every live refresh.
   useEffect(() => {
@@ -316,20 +380,21 @@ function Layers({ stations, routeStops, path, vehicles, selectedStationId, onSel
   useEffect(() => {
     if (!results?.length) return;
     const layer = L.layerGroup();
-    for (const result of results) {
+    results.forEach((result, index) => {
+      const first = index === 0;
       L.marker([result.lat, result.lng], {
         title: `${result.letter}: ${result.name}`,
-        zIndexOffset: 500,
+        zIndexOffset: first ? 600 : 500,
         icon: L.divIcon({
           className: "",
           iconSize: [24, 24],
           iconAnchor: [12, 12],
-          html: `<span style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:#fff;border:2px solid ${COLORS.primary};color:${COLORS.primary};font:700 11px/1 Inter,system-ui,sans-serif">${escapeHtml(result.letter)}</span>`,
+          html: `<span style="display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:999px;background:${first ? COLORS.accent : "#fff"};border:2px solid ${first ? COLORS.ink : COLORS.primary};color:${first ? COLORS.ink : COLORS.primary};font:700 11px/1 Inter,system-ui,sans-serif">${escapeHtml(result.letter)}</span>`,
         }),
       })
         .on("click", () => handlers.current.onSelectStation?.(result.id))
         .addTo(layer);
-    }
+    });
     layer.addTo(map);
     return () => {
       layer.remove();

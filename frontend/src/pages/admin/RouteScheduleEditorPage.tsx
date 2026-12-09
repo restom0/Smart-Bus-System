@@ -112,7 +112,7 @@ function ScheduleEditorForm({ route, direction, initial }: {
     save.mutate(times, {
       onSuccess: () => {
         setDirty(false);
-        navigate(back);
+        navigate(back, { state: { saved: `${route.code} · ${DIRECTION_LABELS[direction]}`, kind: "schedule" } });
       },
     });
   };

@@ -169,7 +169,7 @@ export function RouteDetailPage() {
       }
       map={
         <TransitMap label={`Lộ trình tuyến ${route.data.code}`} path={path} routeStops={stops}
-          vehicles={mapVehicles} legend={false}
+          vehicles={mapVehicles} legend={false} terminalLabels
           notice={directions.length === 0
             ? { title: "Tuyến chưa có dữ liệu lộ trình", body: `Tuyến ${route.data.code} · ${route.data.name}` } : undefined}
           overlay={direction && (

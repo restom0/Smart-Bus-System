@@ -932,3 +932,30 @@ textarea {
     transform: translateX(-50%);
   }
 }
+
+/* Figma vehicle 2-449: ETA pill under a stop ahead of the bus. */
+.leaflet-tooltip.map-eta-pill {
+  padding: 2px 8px;
+  border: 1.5px solid var(--primary, #0b5fa5);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--primary, #0b5fa5);
+  font: 700 12px/18px var(--mono);
+  box-shadow: none;
+}
+
+/* Figma route 2-249: terminal names next to the first and last stop. */
+.leaflet-tooltip.map-terminal-label {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink, #0f1e2e);
+  font: 700 15px/20px var(--font);
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+}
+
+.leaflet-tooltip.map-eta-pill::before,
+.leaflet-tooltip.map-terminal-label::before {
+  display: none;
+}

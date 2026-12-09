@@ -106,7 +106,7 @@ export function ModelsPage() {
               <span className="badge badge-ok" style={{ fontFamily: "var(--font)" }}>Đang kích hoạt</span>
             </div>
             <span className={css.small}>
-              {algorithmName(active.algorithm)}{inSync && latest ? ` · kích hoạt ${dateTime(latest.performedAt)}` : ""}
+              {algorithmName(active.algorithm)}{inSync && latest ? ` · kích hoạt ${dateTime(latest.performedAt)} bởi ${latest.performedBy}` : ""}
             </span>
           </div>
           {previousCode && (
@@ -145,7 +145,7 @@ export function ModelsPage() {
                   <button type="button" className={`${css.linkButton} ${css.code}`} onClick={() => setDetailModel(model)}>
                     {model.code}
                   </button>
-                  {model.id === bestRfId && !model.active && <span className="badge badge-best">Tốt nhất</span>}
+                  {model.id === bestRfId && !model.active && <span className="badge badge-ok">Tốt nhất</span>}
                 </span>
               ),
             },
@@ -183,7 +183,7 @@ export function ModelsPage() {
                     {model.code}
                   </button>
                   <span className={css.small}>{algorithmName(model.algorithm)}</span>
-                  {model.id === bestRfId && !model.active && <span className="badge badge-best">Tốt nhất</span>}
+                  {model.id === bestRfId && !model.active && <span className="badge badge-ok">Tốt nhất</span>}
                 </span>
                 <span className={`badge ${modelState(model).tone}`}>{modelState(model).label}</span>
               </div>

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { Link } from "react-router";
 
 import { Icon } from "../../components/Icon";
@@ -7,10 +7,10 @@ import { TransitMap } from "../../components/TransitMap";
 import { ErrorAlert, RouteBadge, Spinner } from "../../components/ui";
 import { homeFor, useAuth } from "../../lib/auth";
 import { currentEstimate, useNow } from "../../lib/live";
-import { decodePolyline } from "../../lib/polyline";
-import { useRoute, useStation, useStationArrivals, useStationMarkers } from "../../lib/queries";
+import { useStation, useStationArrivals, useStationMarkers } from "../../lib/queries";
 import type { Arrival } from "../../lib/types";
 import styles from "./public.module.css";
+import { useStationRouteLine } from "./stationRouteLine";
 
 /** FR-01: every active station on the map; picking one previews it. */
 export function MapPage() {
@@ -18,7 +18,7 @@ export function MapPage() {
   const markers = useStationMarkers();
   const [selected, setSelected] = useState<number | null>(null);
   const select = useCallback((id: number) => setSelected(id), []);
-  const { path, routeStops } = useSelectedRouteLine(selected);
+  const { path, routeStops } = useStationRouteLine(selected);
 
   return (
     <MapSplit
@@ -58,28 +58,6 @@ export function MapPage() {
       }
     />
   );
-}
-
-/**
- * Figma home (2-14): the selected station's route is drawn on the map. The route of the next arriving bus is used,
- * otherwise the first route serving the station.
- */
-function useSelectedRouteLine(stationId: number | null) {
-  const station = useStation(stationId);
-  const arrivals = useStationArrivals(stationId);
-  const group = arrivals.data?.groups.find((g) => g.arrivals.length > 0) ?? arrivals.data?.groups[0];
-  const first = station.data?.routes[0];
-  const routeId = group?.routeId ?? first?.routeId;
-  const wanted = group?.direction ?? first?.direction;
-  const route = useRoute(stationId !== null ? routeId : undefined);
-  return useMemo(() => {
-    if (stationId === null || !route.data) return { path: undefined, routeStops: undefined };
-    const direction = route.data.directions.find((d) => d.direction === wanted) ?? route.data.directions[0];
-    if (!direction) return { path: undefined, routeStops: undefined };
-    const routeStops = direction.stops.map((stop) => ({ id: stop.stationId, name: stop.name, lat: stop.lat, lng: stop.lng }));
-    const decoded = direction.path ? decodePolyline(direction.path) : [];
-    return { path: decoded.length ? decoded : routeStops.map((s) => [s.lat, s.lng] as [number, number]), routeStops };
-  }, [stationId, wanted, route.data]);
 }
 
 function SelectedStation({ stationId }: { stationId: number }) {

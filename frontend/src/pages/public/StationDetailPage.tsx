@@ -6,8 +6,9 @@ import { TransitMap } from "../../components/TransitMap";
 import { Alert, ErrorAlert, RouteBadge, Spinner } from "../../components/ui";
 import { currentEstimate, useNow } from "../../lib/live";
 import { clock, relativeAge } from "../../lib/format";
-import { useStation, useStationArrivals, useStationMarkers } from "../../lib/queries";
+import { useRouteVehicles, useStation, useStationArrivals, useStationMarkers } from "../../lib/queries";
 import styles from "./public.module.css";
+import { useStationRouteLine } from "./stationRouteLine";
 import { StopEta } from "./StopEta";
 
 /** UC-02 / FR-05: routes through the station and, per route and direction, the 3 soonest vehicles. */
@@ -19,6 +20,9 @@ export function StationDetailPage() {
   const arrivals = useStationArrivals(id);
   const markers = useStationMarkers();
   const now = useNow();
+  // Figma 2-740: the map shows the route through the station and the buses heading to it.
+  const line = useStationRouteLine(id);
+  const routeVehicles = useRouteVehicles(line.routeId, line.direction ?? 0);
 
   if (station.isPending) return <Spinner />;
   if (station.error || !station.data) return <div style={{ padding: 24 }}><ErrorAlert error={station.error} /></div>;
@@ -28,6 +32,12 @@ export function StationDetailPage() {
     directionLabel: route.directionLabel, headsign: route.headsign, nextScheduledDeparture: null,
     arrivals: [], emptyMessage: null,
   }));
+  const approaching = new Set(groups
+    .filter((g) => g.routeId === line.routeId && g.direction === line.direction)
+    .flatMap((g) => g.arrivals.map((a) => a.plate)));
+  const mapVehicles = routeVehicles.data
+    ?.filter((v) => approaching.has(v.plate))
+    .map((v) => ({ plate: v.plate, lat: v.lat, lng: v.lng, stale: v.stale }));
   const hasSpread = groups.some((g) => g.arrivals.some((a) => a.plusMinusMinutes != null && a.plusMinusMinutes >= 1));
 
   return (
@@ -95,6 +105,9 @@ export function StationDetailPage() {
           label={`Vị trí trạm ${station.data.name}`}
           stations={markers.data}
           selectedStationId={id}
+          path={line.path}
+          routeStops={line.routeStops}
+          vehicles={mapVehicles}
           initialCenter={[station.data.lat, station.data.lng]}
           legend={false}
           onSelectStation={(stationIdSelected) => navigate(`/stations/${stationIdSelected}`)}
