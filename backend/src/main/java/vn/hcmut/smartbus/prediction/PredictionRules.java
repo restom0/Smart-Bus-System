@@ -30,6 +30,14 @@ public final class PredictionRules {
             return new Estimate(State.UNAVAILABLE, null, null);
         }
         Instant eta = observedAt.plusMillis(Math.round(modelMinutes * 60_000));
+        return display(eta, now);
+    }
+
+    static Estimate fromSnapshot(Instant eta, Instant now) {
+        return eta == null || eta.isBefore(now) ? new Estimate(State.UNAVAILABLE, null, null) : display(eta, now);
+    }
+
+    private static Estimate display(Instant eta, Instant now) {
         double waitSeconds = Duration.between(now, eta).toMillis() / 1000.0;
         if (waitSeconds < 60) {
             return new Estimate(State.ARRIVING, null, eta);

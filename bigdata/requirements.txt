@@ -1,6 +1,7 @@
 # Cluster image on top of ../ml/requirements.txt (docker build -f bigdata/Dockerfile .)
 pyspark==4.0.1          # Spark 4.0.1 with the Hadoop 3.4 client: standalone master/worker, drivers
 pandas>=2.2,<3          # pandas UDFs of PySpark 4.0 are built against pandas 2
+pyarrow==21.0.0         # Spark 4.0.1 stateful pandas UDFs pass padded struct offsets that Arrow 26 rejects
 confluent-kafka>=2.6    # sensor producer
 redis>=5.2              # stream -> backend position keys
 psycopg[binary]>=3.2    # stream reads the model the Admin activated

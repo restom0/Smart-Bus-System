@@ -78,7 +78,7 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server kafka:9092 > /dev/null 2>&1"]
       interval: 10s
-      timeout: 10s
+      timeout: 30s
       retries: 30
 
   kafka-init:
@@ -87,7 +87,7 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-    entrypoint: ["/bin/sh", "-c"]
+    entrypoint: ["/bin/sh", "-ec"]
     command:
       - |
         for topic in bus.gps.raw:6 bus.gps.matched:6 bus.eta.predictions:6 bus.route.stats:3 bus.gps.dlq:3; do

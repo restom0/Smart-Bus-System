@@ -77,6 +77,7 @@ smartbus:
     route-codes: ${APP_SIMULATOR_ROUTES:01,03,08,19,56,D4}
     interval: PT10S
   prediction:
+    streaming: ${APP_STREAMING_ETA_ENABLED:false}
     max-minutes: 180
     max-stops-ahead: 30
     model-refresh: PT15S

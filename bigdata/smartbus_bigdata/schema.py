@@ -27,14 +27,15 @@ TRIPS_DDL = ("vehicle string, ts long, lat double, lng double, speed_kmh double,
 SAMPLES_DDL = ("trip_id string, observed_at string, route_id long, direction int, stops_remaining int, "
                "distance_remaining_m double, hour int, weekday int, minute_of_day int, speed_kmh double, "
                "minutes_to_arrival double, label_available_at double, date date")
-STATE_DDL = "route_id long, direction int, dist_along double, lat double, lng double, speed_kmh double, ts long"
+STATE_DDL = ("route_id long, direction int, dist_along double, lat double, lng double, speed_kmh double, "
+             "ts long, recent_along array<struct<ts:long,along:double>>")
 MATCHED_DDL = ("vehicle string, plate string, ts long, lat double, lng double, speed_kmh double, heading double, "
                "status string, route_id long, direction int, dist_along double, offset_m double, ingest_ts double, "
                "skew_s double, source string")
 PREDICTIONS_DDL = ("vehicle string, plate string, ts long, route_id long, direction int, seq int, station_id long, "
                    "station_name string, stops_remaining int, distance_remaining_m double, hour int, weekday int, "
                    "minute_of_day int, speed_kmh double, minutes double, plus_minus_minutes double, eta_ms long, "
-                   "available boolean, model_code string")
+                   "available boolean, model_code string, activation_id long")
 
 
 def message_schema():

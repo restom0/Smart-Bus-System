@@ -35,7 +35,10 @@ def arrival_times(ts: np.ndarray, along: np.ndarray, stop_distances: np.ndarray,
     return result
 
 
-def _speeds(ts: np.ndarray, along: np.ndarray, reported: np.ndarray, window_s: float = 30.0) -> np.ndarray:
+SPEED_WINDOW_S = 30.0
+
+
+def _speeds(ts: np.ndarray, along: np.ndarray, reported: np.ndarray, window_s: float = SPEED_WINDOW_S) -> np.ndarray:
     if np.isfinite(reported).all():
         return np.clip(reported, 0.0, MAX_SPEED_KMH)
     derived = np.zeros(len(ts))

@@ -10,8 +10,7 @@ public interface VehiclePositionStore {
 
     Optional<VehiclePosition> find(String plate);
 
-    List<VehiclePosition> findOnRoute(long routeId, int direction);
-
-    /** Every live (non-expired) position, in no particular order. */
     List<VehiclePosition> findAll();
+
+    List<VehiclePosition> findOnRoute(long routeId, int direction);
 }

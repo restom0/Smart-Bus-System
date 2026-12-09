@@ -34,6 +34,7 @@ ENV SPARK_HOME=/usr/local/lib/python3.12/site-packages/pyspark \
 ENV PATH="${SPARK_HOME}/bin:${PATH}"
 
 COPY backend/src/main/resources/db/seed backend/src/main/resources/db/seed
+COPY data/seed-mcpt/*.csv.gz data/seed-mcpt/
 COPY ml/config.yaml ml/config.yaml
 COPY ml/smartbus_ml ml/smartbus_ml
 COPY bigdata/config.yaml bigdata/sensor_profile.sample.json bigdata/

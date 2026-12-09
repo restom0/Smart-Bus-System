@@ -9,4 +9,5 @@
 !bigdata/sensor_profile.sample.json
 !bigdata/smartbus_bigdata
 !backend/src/main/resources/db/seed
+!data/seed-mcpt/*.csv.gz
 **/__pycache__

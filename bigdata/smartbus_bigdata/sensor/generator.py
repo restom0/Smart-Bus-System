@@ -65,7 +65,9 @@ class Fleet:
             shapes = [s for s in network.route_directions(route_id) if s.shape.length_m > 0]
             if (routes and route_id not in routes) or not shapes:
                 continue
-            ids = [v for v in dict.fromkeys(info.get("vehicles") or vehicles_by_route.get(route_id, [])) if v not in used]
+            roster = [plate for plate, assigned in network.vehicles.values() if assigned == route_id]
+            candidates = info.get("vehicles") or vehicles_by_route.get(route_id) or roster
+            ids = [v for v in dict.fromkeys(candidates) if v not in used]
             count = min(len(ids), max(1, round(self._hour(info, hour)["buses"] * scale)))
             for vehicle in rng.choice(ids, size=count, replace=False) if count else []:
                 used.add(str(vehicle))

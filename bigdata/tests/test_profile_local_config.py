@@ -78,6 +78,15 @@ def test_demo_runs_sensor_to_eta(settings, packages):
     assert (predictions["eta_ms"].dropna() >= predictions["ts"] * 1000).all()
 
 
+def test_demo_uses_seed_roster_when_kaggle_mapping_is_absent(settings, packages, tmp_path):
+    isolated = Settings.load(tmp_path / "config.yaml",
+                             environ={"SEED_DIR": str(settings.seed_dir),
+                                      "ML_CONFIG": str(settings.path(settings["ml_config"]))})
+    result = simulate(isolated, packages["random_forest"], minutes=4, start=1_742_778_900.0, routes=[1])
+    assert result["buses"] > 0 and result["statuses"].get("matched", 0) > 0
+    assert not result["predictions"].empty
+
+
 def test_settings_from_environment(tmp_path):
     config = tmp_path / "config.yaml"
     config.write_text(json.dumps({"ml_config": str(APP / "ml/config.yaml"), "kaggle": {"input": "data/part*/part*/*.json"},

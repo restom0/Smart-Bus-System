@@ -35,6 +35,8 @@ def sensor(settings: Settings, args) -> None:
         source = Fleet(network(str(settings.seed_dir)), load(profile_path), vehicles_by_route(settings.mapping_path),
                        start, np.random.default_rng(int(options["seed"])), args.scale or float(options["scale"]),
                        routes or None)
+        if not source.buses:
+            raise SystemExit(f"no buses for routes {routes or 'in profile'}: check profile, geometry and vehicle roster")
         print(f"sensor: {len(source.buses)} buses from {profile_path}")
     sink = producer.PrintSink() if args.dry_run else producer.KafkaSink(settings["kafka"]["bootstrap"])
     producer.run(source, sink, settings["kafka"]["topics"]["raw"], float(options["tick_s"]), args.duration)

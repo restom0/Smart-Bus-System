@@ -38,12 +38,13 @@ kafka:
 
 stream:
   trigger: 5 seconds
+  shuffle_partitions: 4               # small streaming batches; independent of Spark batch jobs
   max_offsets_per_trigger: 50000
   state_timeout_ms: 1800000           # a vehicle silent for 30 min loses its map-matching state
   checkpoint: hdfs://namenode:9000/smartbus/checkpoints
   model_refresh_s: 15                 # smartbus.prediction.model-refresh
   model_package: null                 # model .zip served when postgres.dsn is not set
-  max_stops_ahead: 30                 # smartbus.prediction.max-stops-ahead
+  max_stops_ahead: null               # all eligible stops; UI may apply its own limit
   max_minutes: 180                    # BR-06
   position_retention_s: 1800          # smartbus.positions.retention
   window: 5 minutes                   # route-stats: tumbling event-time window

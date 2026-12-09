@@ -52,6 +52,12 @@ public class InMemoryVehiclePositionStore implements VehiclePositionStore {
     }
 
     @Override
+    public List<VehiclePosition> findAll() {
+        Instant now = clock.instant();
+        return positions.values().stream().filter(position -> !isExpired(position, now)).toList();
+    }
+
+    @Override
     public List<VehiclePosition> findOnRoute(long routeId, int direction) {
         Instant now = clock.instant();
         return positions.values().stream()
@@ -59,12 +65,6 @@ public class InMemoryVehiclePositionStore implements VehiclePositionStore {
                         && !isExpired(position, now))
                 .sorted(Comparator.comparingDouble(VehiclePosition::distanceAlongM))
                 .toList();
-    }
-
-    @Override
-    public List<VehiclePosition> findAll() {
-        Instant now = clock.instant();
-        return positions.values().stream().filter(position -> !isExpired(position, now)).toList();
     }
 
     private boolean isExpired(VehiclePosition position, Instant now) {

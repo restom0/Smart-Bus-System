@@ -28,7 +28,8 @@ class NoPositionRouteTest {
     private final VehicleRepository vehicles = mock(VehicleRepository.class);
     private final ArrivalPredictionService service = new ArrivalPredictionService(emptyStore(),
             mock(RouteGeometryService.class), routes, mock(RouteScheduleRepository.class),
-            mock(TransitQueryService.class), mock(ActiveModelProvider.class), null, Clock.systemUTC(), vehicles);
+            mock(TransitQueryService.class), mock(ActiveModelProvider.class), mock(StreamingEtaStore.class), null, Clock.systemUTC(),
+            vehicles);
 
     private static InMemoryVehiclePositionStore emptyStore() {
         return mock(InMemoryVehiclePositionStore.class);

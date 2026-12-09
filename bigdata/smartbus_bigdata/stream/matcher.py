@@ -20,6 +20,7 @@ import pandas as pd
 
 from smartbus_ml.geo import haversine_m
 from smartbus_ml.gps import MAX_JUMP_KMH, MAX_SPEED_KMH, MIN_EPOCH
+from smartbus_ml.labels import SPEED_WINDOW_S
 from smartbus_ml.transit import Network
 
 MAX_OFFSET_M = 150.0
@@ -27,6 +28,7 @@ BACKTRACK_M = 120.0
 LOOKAHEAD_M = 4_000.0
 FUTURE_TOLERANCE_S = 120.0  # a fix this far ahead of its arrival comes from a unit whose clock is wrong
 MAX_JUMP_GAP_S = 180        # after 3 min silence, treat as a fresh segment rather than blackholing the vehicle
+TRIP_GAP_S = 1200.0
 DEFAULT_BBOX = (10.3, 106.3, 11.2, 107.1)  # Ho Chi Minh City bounding box (min_lat, min_lng, max_lat, max_lng)
 
 MATCHED = "matched"
@@ -54,6 +56,7 @@ class Position:
     lng: float
     speed_kmh: float
     ts: int
+    recent_along: tuple[tuple[int, float], ...] = ()
 
 
 def match(network: Network, route_ids: list[int], lat: float, lng: float,
@@ -89,21 +92,11 @@ def place_behind(network: Network, previous: Position, lat: float, lng: float) -
     return (along, offset) if offset <= MAX_OFFSET_M else None
 
 
-def derived_speed(previous: Position | None, ts: int, lat: float, lng: float) -> float:
-    """P2-4: EWMA fallback, alpha = min(1, dt / 30 s), same as backend PositionIngestService.
-
-    Offline labels.py instead averages the last 30 s along the route.
-    """
-    if previous is None:
-        return 0.0
-    seconds = ts - previous.ts
-    if seconds <= 0:
-        return min(max(previous.speed_kmh, 0.0), MAX_SPEED_KMH)
-    instant_kmh = min(max(float(haversine_m(previous.lat, previous.lng, lat, lng)) / seconds * 3.6, 0.0), MAX_SPEED_KMH)
-    if previous.speed_kmh <= 0.0:
-        return instant_kmh
-    alpha = min(1.0, seconds / 30.0)
-    return min(max(alpha * instant_kmh + (1.0 - alpha) * previous.speed_kmh, 0.0), MAX_SPEED_KMH)
+def estimate_speed(recent: tuple[tuple[int, float], ...], ts: int, along: float, reported: float) -> float:
+    """Use the oldest observation in the training feature's window."""
+    if pd.isna(reported) or not np.isfinite(reported):
+        reported = (along - recent[0][1]) / (ts - recent[0][0]) * 3.6 if recent else 0.0
+    return float(np.clip(reported, 0, MAX_SPEED_KMH))
 
 
 def _is_gps_jump(previous: Position | None, ts: int, lat: float, lng: float) -> bool:
@@ -135,23 +128,18 @@ def _sanitize_speed(raw_speed) -> float:
     return np.nan
 
 
-def _clean_speed(raw_speed, previous: Position | None, ts: int, lat: float, lng: float) -> float:
-    """Accept reported speed only when finite and in [0, 120] km/h; otherwise derive from consecutive fixes."""
-    cleaned = _sanitize_speed(raw_speed)
-    return cleaned if np.isfinite(cleaned) else derived_speed(previous, ts, lat, lng)
-
-
 def ingest(network: Network, route_ids: list[int], fixes: pd.DataFrame, previous: Position | None,
            plate: str, future_s: float = FUTURE_TOLERANCE_S,
            bbox: tuple[float, float, float, float] = DEFAULT_BBOX,
-           dedup_bloom=None) -> tuple[pd.DataFrame, Position | None]:
+           dedup_bloom=None, *, trip_gap_s: float = TRIP_GAP_S) -> tuple[pd.DataFrame, Position | None]:
     """All fixes of one vehicle in a micro-batch, oldest first: one output row each, and the new state."""
     min_lat, min_lng, max_lat, max_lng = bbox
     rows = []
     pending_jump: tuple[int, float, float] | None = None
     if "ingest_ts" not in fixes.columns:
         fixes = fixes.assign(ingest_ts=np.nan)
-    for fix in fixes.sort_values("ts", kind="stable").itertuples(index=False):
+    order = [name for name in ("ts", "kafka_partition", "kafka_offset") if name in fixes.columns]
+    for fix in fixes.sort_values(order, kind="stable").itertuples(index=False):
         row = {"vehicle": fix.vehicle, "plate": plate, "ts": fix.ts, "lat": fix.lat, "lng": fix.lng,
                "speed_kmh": _sanitize_speed(fix.speed_kmh), "heading": _clean_heading(fix.heading), "status": MATCHED,
                "route_id": None, "direction": None, "dist_along": np.nan, "offset_m": np.nan,
@@ -179,11 +167,12 @@ def ingest(network: Network, route_ids: list[int], fixes: pd.DataFrame, previous
                            offset_m=float(behind[1]))
         else:
             ts_int, flat, flng = int(fix.ts), float(fix.lat), float(fix.lng)
-            candidate = match(network, route_ids, flat, flng, previous)
+            prior = previous if previous and ts_int - previous.ts <= trip_gap_s else None
+            candidate = match(network, route_ids, flat, flng, prior)
             if candidate is None:
                 row["status"] = OFF_ROUTE
                 pending_jump = None
-            elif _is_gps_jump(previous, ts_int, flat, flng):
+            elif _is_gps_jump(prior, ts_int, flat, flng):
                 # Recover if two consecutive on-route fixes agree with each other (previous was an isolated spike).
                 if pending_jump is not None and 0 < ts_int - pending_jump[0] <= MAX_JUMP_GAP_S:
                     step_kmh = float(haversine_m(pending_jump[1], pending_jump[2], flat, flng)) / (ts_int - pending_jump[0]) * 3.6
@@ -201,10 +190,18 @@ def ingest(network: Network, route_ids: list[int], fixes: pd.DataFrame, previous
         if found is not None:
             pending_jump = None
             ts = int(fix.ts)
-            speed = _clean_speed(fix.speed_kmh, previous, ts, float(fix.lat), float(fix.lng))
-            previous = Position(int(found[0]), int(found[1]), float(found[2]), float(fix.lat), float(fix.lng), speed, ts)
-            row.update(route_id=previous.route_id, direction=previous.direction, dist_along=previous.dist_along,
-                       offset_m=float(found[3]), speed_kmh=speed)
+            route_id, direction, along, offset = found
+            recent = ()
+            feature_along = float(along)
+            if (previous and previous.recent_along and (route_id, direction) == (previous.route_id, previous.direction)
+                    and along >= previous.dist_along - BACKTRACK_M and ts - previous.ts <= trip_gap_s):
+                feature_along = max(feature_along, previous.recent_along[-1][1])
+                recent = tuple(point for point in previous.recent_along if point[0] >= ts - SPEED_WINDOW_S)
+            speed = estimate_speed(recent, ts, feature_along, row["speed_kmh"])
+            previous = Position(route_id, direction, float(along), float(fix.lat), float(fix.lng),
+                                speed, ts, (*recent, (ts, feature_along)))
+            row.update(route_id=route_id, direction=direction, dist_along=feature_along,
+                       offset_m=float(offset), speed_kmh=speed)
         rows.append(row)
     frame = pd.DataFrame(rows, columns=COLUMNS)
     frame["ts"] = pd.array(frame["ts"], dtype="Int64")

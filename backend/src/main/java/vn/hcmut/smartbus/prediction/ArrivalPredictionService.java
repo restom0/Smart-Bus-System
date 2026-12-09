@@ -7,8 +7,11 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,13 +65,15 @@ public class ArrivalPredictionService {
     private final RouteScheduleRepository schedules;
     private final TransitQueryService transit;
     private final ActiveModelProvider activeModels;
+    private final StreamingEtaStore streamingEta;
     private final AppProperties properties;
     private final Clock clock;
     private final VehicleRepository vehicles;
 
     public ArrivalPredictionService(VehiclePositionStore positions, RouteGeometryService geometry,
             RouteRepository routes, RouteScheduleRepository schedules, TransitQueryService transit,
-            ActiveModelProvider activeModels, AppProperties properties, Clock clock, VehicleRepository vehicles) {
+            ActiveModelProvider activeModels, StreamingEtaStore streamingEta, AppProperties properties, Clock clock,
+            VehicleRepository vehicles) {
         this.vehicles = vehicles;
         this.positions = positions;
         this.geometry = geometry;
@@ -76,6 +81,7 @@ public class ArrivalPredictionService {
         this.schedules = schedules;
         this.transit = transit;
         this.activeModels = activeModels;
+        this.streamingEta = streamingEta;
         this.properties = properties;
         this.clock = clock;
     }
@@ -103,17 +109,37 @@ public class ArrivalPredictionService {
         if (isStale(position, now)) {
             return vehicleResult(position, routeCode, VehicleState.STALE_POSITION, STALE, null, List.of());
         }
-        try (ActiveModelProvider.Lease lease = activeModels.lease()) {
-            Optional<LoadedModel> model = lease.model();
-            Optional<DirectionGeometry> shape = geometry.get(position.routeId(), position.direction());
-            if (model.isEmpty() || shape.isEmpty()) {
+        Optional<DirectionGeometry> shape = geometry.get(position.routeId(), position.direction());
+        if (shape.isEmpty()) {
+            return vehicleResult(position, routeCode, VehicleState.MODEL_UNAVAILABLE, MODEL_UNAVAILABLE, null, List.of());
+        }
+        List<StopOnShape> ahead = shape.get().stops().stream()
+                .filter(stop -> stop.active() && stop.distanceM() > position.distanceAlongM() + AT_STOP_TOLERANCE_M)
+                .limit(properties.prediction().maxStopsAhead())
+                .toList();
+        if (streamingEta.enabled()) {
+            OptionalLong activation = streamingEta.activeId();
+            Optional<StreamingEtaStore.Snapshot> snapshot = activation.isPresent()
+                    ? streamingEta.find(position, activation.getAsLong()) : Optional.empty();
+            if (snapshot.isEmpty()) {
                 return vehicleResult(position, routeCode, VehicleState.MODEL_UNAVAILABLE, MODEL_UNAVAILABLE, null,
                         List.of());
             }
-            List<StopOnShape> ahead = shape.get().stops().stream()
-                    .filter(stop -> stop.active() && stop.distanceM() > position.distanceAlongM() + AT_STOP_TOLERANCE_M)
-                    .limit(properties.prediction().maxStopsAhead())
-                    .toList();
+            var eta = snapshot.get();
+            List<StopPrediction> stops = ahead.stream().map(stop -> {
+                var estimate = PredictionRules.fromSnapshot(eta.eta(stop.seq(), stop.stationId()), now);
+                return new StopPrediction(stop.seq(), stop.stationId(), stop.name(), estimate.state(),
+                        estimate.minutes(), estimate.minutes() == null ? null : eta.spread(stop.seq(), stop.stationId()),
+                        formatEta(estimate.eta()), null, null, message(estimate.state()), estimate.eta());
+            }).toList();
+            return vehicleResult(position, routeCode, VehicleState.OK, null, eta.modelCode(), stops);
+        }
+        try (ActiveModelProvider.Lease lease = activeModels.lease()) {
+            Optional<LoadedModel> model = lease.model();
+            if (model.isEmpty()) {
+                return vehicleResult(position, routeCode, VehicleState.MODEL_UNAVAILABLE, MODEL_UNAVAILABLE, null,
+                        List.of());
+            }
             int passed = shape.get().lastPassedSeq(position.distanceAlongM());
             float[][] rows = buildRows(model.get(), position, passed, ahead);
             float[] minutes;
@@ -225,44 +251,68 @@ public class ArrivalPredictionService {
     public StationArrivals forStation(long stationId) {
         StationDetail station = transit.stationDetail(stationId);
         Instant now = clock.instant();
-        List<ArrivalGroup> groups = new ArrayList<>();
+        if (streamingEta.enabled()) {
+            return stationArrivals(station, stationId, now, Optional.empty(), streamingEta.activeId());
+        }
         try (ActiveModelProvider.Lease lease = activeModels.lease()) {
-            Optional<LoadedModel> model = lease.model();
-            for (StationRoute passing : station.routes()) {
-                Optional<DirectionGeometry> shape = geometry.get(passing.routeId(), passing.direction());
-                Optional<StopOnShape> target = shape.flatMap(g -> g.stop(stationId));
-                List<RankedArrival> candidates = new ArrayList<>();
-                if (target.isPresent()) {
-                    List<VehiclePosition> approaching = positions.findOnRoute(passing.routeId(), passing.direction())
-                            .stream()
-                            .filter(p -> p.distanceAlongM() < target.get().distanceM() - AT_STOP_TOLERANCE_M)
-                            .toList();
-                    List<VehiclePosition> live = new ArrayList<>();
-                    for (VehiclePosition position : approaching) {
-                        if (isStale(position, now)) {
-                            candidates.add(unavailable(position, STALE));
-                        } else if (model.isEmpty()) {
-                            candidates.add(unavailable(position, MODEL_UNAVAILABLE));
-                        } else {
-                            live.add(position);
-                        }
-                    }
-                    if (!live.isEmpty() && model.isPresent()) {
-                        candidates.addAll(predictArrivalsBatch(model.get(), shape.get(), target.get(), live, now));
+            return stationArrivals(station, stationId, now, lease.model(), OptionalLong.empty());
+        }
+    }
+
+    private StationArrivals stationArrivals(StationDetail station, long stationId, Instant now,
+            Optional<LoadedModel> model, OptionalLong activation) {
+        List<ArrivalGroup> groups = new ArrayList<>();
+        for (StationRoute passing : station.routes()) {
+            Optional<DirectionGeometry> shape = geometry.get(passing.routeId(), passing.direction());
+            List<RankedArrival> candidates = new ArrayList<>();
+            if (shape.isPresent()) {
+                List<StopOnShape> targets = shape.get().stops().stream()
+                        .filter(stop -> stop.active() && stop.stationId() == stationId).toList();
+                Map<StopOnShape, List<VehiclePosition>> byStop = new LinkedHashMap<>();
+                if (!targets.isEmpty()) {
+                    for (VehiclePosition position : positions.findOnRoute(passing.routeId(), passing.direction())) {
+                        targets.stream()
+                                .filter(stop -> stop.distanceM() > position.distanceAlongM() + AT_STOP_TOLERANCE_M)
+                                .findFirst().ifPresent(stop -> {
+                                    if (isStale(position, now)) {
+                                        candidates.add(unavailable(position, STALE));
+                                    } else if (activation.isPresent()) {
+                                        candidates.add(streamedArrival(position, stop, now, activation.getAsLong()));
+                                    } else if (model.isEmpty()) {
+                                        candidates.add(unavailable(position, MODEL_UNAVAILABLE));
+                                    } else {
+                                        byStop.computeIfAbsent(stop, ignored -> new ArrayList<>()).add(position);
+                                    }
+                                });
                     }
                 }
-                List<Arrival> arrivals = candidates.stream()
-                        .sorted(RankedArrival.ORDER)
-                        .limit(MAX_ARRIVALS)
-                        .map(RankedArrival::arrival)
-                        .toList();
-                groups.add(new ArrivalGroup(passing.routeId(), passing.code(), passing.name(), passing.direction(),
-                        passing.directionLabel(), passing.headsign(),
-                        nextDeparture(passing.routeId(), passing.direction(), now), arrivals,
-                        arrivals.isEmpty() ? NO_VEHICLE : null));
+                byStop.forEach((stop, live) ->
+                        candidates.addAll(predictArrivalsBatch(model.orElseThrow(), shape.get(), stop, live, now)));
             }
-            return new StationArrivals(stationId, now, model.isPresent(), groups);
+            List<Arrival> arrivals = candidates.stream()
+                    .sorted(RankedArrival.ORDER)
+                    .limit(MAX_ARRIVALS)
+                    .map(RankedArrival::arrival)
+                    .toList();
+            groups.add(new ArrivalGroup(passing.routeId(), passing.code(), passing.name(), passing.direction(),
+                    passing.directionLabel(), passing.headsign(),
+                    nextDeparture(passing.routeId(), passing.direction(), now), arrivals,
+                    arrivals.isEmpty() ? NO_VEHICLE : null));
         }
+        return new StationArrivals(stationId, now, activation.isPresent() || model.isPresent(), groups);
+    }
+
+    private RankedArrival streamedArrival(VehiclePosition position, StopOnShape stop, Instant now, long activation) {
+        return streamingEta.find(position, activation).map(snapshot -> {
+            var estimate = PredictionRules.fromSnapshot(snapshot.eta(stop.seq(), stop.stationId()), now);
+            if (estimate.state() == PredictionRules.State.UNAVAILABLE) {
+                return unavailable(position, CANNOT_PREDICT);
+            }
+            Integer spread = estimate.minutes() == null ? null : snapshot.spread(stop.seq(), stop.stationId());
+            return new RankedArrival(new Arrival(position.plate(), estimate.state(), estimate.minutes(), spread,
+                    formatEta(estimate.eta()), position.observedAt(), null, estimate.eta(), validUntil(position),
+                    position.source()), estimate.eta());
+        }).orElseGet(() -> unavailable(position, MODEL_UNAVAILABLE));
     }
 
     /**

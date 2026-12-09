@@ -10,7 +10,9 @@ import java.util.Optional;
 import java.util.Set;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
 
 import vn.hcmut.smartbus.config.AppProperties;
@@ -26,6 +28,13 @@ public class RedisVehiclePositionStore implements VehiclePositionStore {
 
     private static final String VEHICLE_KEY = "smartbus:veh:";
     private static final String ROUTE_KEY = "smartbus:route-veh:";
+    private static final DefaultRedisScript<Long> REMOVE_STALE_MEMBER = new DefaultRedisScript<>("""
+            if redis.call('HGET', KEYS[2], 'routeId') ~= ARGV[2]
+                    or redis.call('HGET', KEYS[2], 'direction') ~= ARGV[3] then
+                return redis.call('SREM', KEYS[1], ARGV[1])
+            end
+            return 0
+            """, Long.class);
 
     private final StringRedisTemplate redis;
     private final AppProperties properties;
@@ -63,6 +72,20 @@ public class RedisVehiclePositionStore implements VehiclePositionStore {
     }
 
     @Override
+    public List<VehiclePosition> findAll() {
+        Map<String, VehiclePosition> positions = new HashMap<>();
+        try (var keys = redis.scan(ScanOptions.scanOptions().match(VEHICLE_KEY + "*").count(200).build())) {
+            keys.forEachRemaining(key -> {
+                Map<Object, Object> fields = redis.opsForHash().entries(key);
+                if (!fields.isEmpty()) {
+                    positions.put(key, parse(fields));
+                }
+            });
+        }
+        return List.copyOf(positions.values());
+    }
+
+    @Override
     public List<VehiclePosition> findOnRoute(long routeId, int direction) {
         String routeKey = routeKey(routeId, direction);
         Set<String> plates = redis.opsForSet().members(routeKey);
@@ -75,26 +98,12 @@ public class RedisVehiclePositionStore implements VehiclePositionStore {
             if (position.isPresent() && position.get().routeId() == routeId && position.get().direction() == direction) {
                 result.add(position.get());
             } else {
-                redis.opsForSet().remove(routeKey, plate);
+                // A stream update may have arrived since find(); do not remove the new membership.
+                redis.execute(REMOVE_STALE_MEMBER, List.of(routeKey, VEHICLE_KEY + plate), plate,
+                        Long.toString(routeId), Integer.toString(direction));
             }
         }
         result.sort(Comparator.comparingDouble(VehiclePosition::distanceAlongM));
-        return result;
-    }
-
-    @Override
-    public List<VehiclePosition> findAll() {
-        Set<String> keys = redis.keys(VEHICLE_KEY + "*");
-        List<VehiclePosition> result = new ArrayList<>();
-        if (keys == null) {
-            return result;
-        }
-        for (String key : keys) {
-            Map<Object, Object> fields = redis.opsForHash().entries(key);
-            if (!fields.isEmpty()) {
-                result.add(parse(fields));
-            }
-        }
         return result;
     }
 
