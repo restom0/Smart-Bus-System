@@ -364,51 +364,42 @@ const TRIGGER: Record<JobRow["trigger"], string> = {
   TEST_SET_CURRENT: "Khi đổi bộ test hiện hành",
 };
 
-/** UC-12 step 4: every evaluation of one model with its test set version, time, samples, metrics or failure. */
+/** UC-12 step 4 (Figma 144-11934 / 144-12174): a right-hand sheet with each run's time, test set, samples and metrics or failure. */
 function ModelRuns({ model, onClose }: { model: SelectedModel; onClose: () => void }) {
   const runs = useModelEvaluations(model.id);
+  const latest = runs.data?.[0];
   return (
-    <Dialog wide title={`Các lần đánh giá · ${model.code}`}
-      subtitle="Mỗi lần chạy gắn với một phiên bản bộ test; kết quả các phiên bản không trộn." onClose={onClose}>
+    <Dialog side onClose={onClose}
+      title={latest ? `${model.code} · ${algorithmName(latest.algorithm)}` : model.code}
+      subtitle={
+        <span className="row" style={{ gap: 8 }}>
+          Chi tiết lần đánh giá tự động
+          {latest && <span className={`badge ${JOB_STATUS[latest.status].tone}`}>{JOB_STATUS[latest.status].label}</span>}
+        </span>
+      }>
       <ErrorAlert error={runs.error} />
-      {runs.isPending ? <Spinner /> : runs.data && (
-        <DataView
-          rows={runs.data}
-          rowKey={(job) => job.id}
-          empty={<p className={css.small}>Mô hình chưa có lần đánh giá nào.</p>}
-          columns={[
-            { header: "Bộ test", cell: (job) => <span className="mono">{job.testSetCode} · v{job.testSetVersion}</span> },
-            { header: "Tạo khi", cell: (job) => TRIGGER[job.trigger] },
-            { header: "Trạng thái", cell: (job) => <span className={`badge ${JOB_STATUS[job.status].tone}`}>{JOB_STATUS[job.status].label}</span> },
-            { header: "Hoàn tất", cell: (job) => <span className="mono">{dateTime(job.finishedAt)}</span> },
-            { header: "Số mẫu", cell: (job) => <span className="mono">{job.sampleCount ?? "—"}</span> },
-            { header: "Mẫu lỗi", cell: (job) => <span className="mono">{job.failedSampleCount ?? 0}</span> },
-            { header: "MAE", cell: (job) => <span className="mono">{metric(job.mae)}</span> },
-            { header: "RMSE", cell: (job) => <span className="mono">{metric(job.rmse)}</span> },
-            { header: "R²", cell: (job) => <span className="mono">{metric(job.r2, 3)}</span> },
-            { header: "Ghi chú", cell: (job) => job.message ?? "" },
-          ]}
-          card={(job) => (
-            <>
-              <div className="spread">
-                <span className="mono">{job.testSetCode} · v{job.testSetVersion}</span>
-                <span className={`badge ${JOB_STATUS[job.status].tone}`}>{JOB_STATUS[job.status].label}</span>
-              </div>
-              <span className={css.small}>
-                {TRIGGER[job.trigger]} · hoàn tất {dateTime(job.finishedAt)} · {job.sampleCount ?? "—"} mẫu
-              </span>
-              {job.status === "SUCCEEDED" ? (
-                <dl className="kv" style={{ margin: 0, gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
-                  <div><dt>MAE (phút)</dt><dd>{metric(job.mae)}</dd></div>
-                  <div><dt>RMSE (phút)</dt><dd>{metric(job.rmse)}</dd></div>
-                  <div><dt>R²</dt><dd>{metric(job.r2, 3)}</dd></div>
-                </dl>
-              ) : job.message && <span className={css.small}>{job.message}</span>}
-            </>
-          )}
-        />
-      )}
-      <div className={css.footerActions}>
+      {runs.isPending ? <Spinner /> : runs.data && (runs.data.length === 0
+        ? <p className={css.small}>Mô hình chưa có lần đánh giá nào.</p>
+        : runs.data.map((job, index) => (
+          <section key={job.id} className="stack" style={{ gap: 12, borderTop: index ? "1px solid var(--border)" : undefined, paddingTop: index ? 14 : 0 }}>
+            <dl className="kv" style={{ margin: 0, gridTemplateColumns: "1fr" }}>
+              <div><dt>Thời điểm chạy</dt><dd className="mono">{dateTime(job.finishedAt ?? job.createdAt)}</dd></div>
+              <div><dt>Bộ test</dt><dd className="mono">{job.testSetCode} · v{job.testSetVersion}{job.totalCount ?? job.sampleCount ? ` · ${job.totalCount ?? job.sampleCount} mẫu` : ""}</dd></div>
+              <div><dt>Tạo khi</dt><dd>{TRIGGER[job.trigger]}</dd></div>
+              <div><dt>Số mẫu chạy thành công</dt><dd className="mono">
+                {job.sampleCount != null ? `${job.sampleCount - (job.failedSampleCount ?? 0)} / ${job.sampleCount}` : "—"}
+              </dd></div>
+            </dl>
+            {job.status === "SUCCEEDED" ? (
+              <Alert tone="info" title="Chỉ số đánh giá">
+                MAE {metric(job.mae)} phút · RMSE {metric(job.rmse)} phút · R² {metric(job.r2, 2)}.
+              </Alert>
+            ) : job.status === "FAILED" ? (
+              <Alert tone="bad" title="Lần đánh giá bị lỗi">{job.message ?? "Không tính MAE/RMSE/R² và không có trong bảng so sánh."}</Alert>
+            ) : job.message && <span className={css.small}>{job.message}</span>}
+          </section>
+        )))}
+      <div className="row">
         <button type="button" className="btn btn-secondary" onClick={onClose}>Đóng</button>
       </div>
     </Dialog>

@@ -15,7 +15,7 @@ export function ForbiddenPage() {
         <h1 className="page-title" style={{ fontSize: 24 }}>Không có quyền thực hiện</h1>
         <p className="muted">
           {scientist
-            ? "Kích hoạt mô hình và nhập, sửa, thiết lập bộ test chỉ dành cho Admin. Data Scientist nhập gói mô hình và xem kết quả đánh giá."
+            ? "Kích hoạt mô hình và nhập, sửa, thiết lập bộ test chỉ dành cho Administrator. Dữ liệu và kết quả đánh giá không thay đổi."
             : "Chức năng này dành cho Data Scientist."}
         </p>
         {user && (

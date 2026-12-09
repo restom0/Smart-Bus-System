@@ -60,6 +60,7 @@ export function ModelsPage() {
   const previousCode = inSync ? latest?.previousCode ?? null : null;
   const expectedActivationId = inSync ? latest?.id ?? 0 : undefined;
   const candidate = models.data?.find((model) => model.id === candidateId) ?? null;
+  const previous = previousCode ? models.data?.find((model) => model.code === previousCode) ?? null : null;
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ["models"] });
     void client.invalidateQueries({ queryKey: ["evaluation", "current"] });
@@ -252,21 +253,26 @@ export function ModelsPage() {
       {detailModel && <ModelDetailDialog model={detailModel} onClose={() => setDetailModel(null)} />}
 
       {rollingBack && (
-        <Dialog danger title={previousCode ? `Khôi phục ${previousCode}?` : "Khôi phục phiên bản trước"}
+        <Dialog wide title={previousCode ? `Khôi phục ${previousCode}?` : "Khôi phục phiên bản trước"}
           onClose={() => { setRollingBack(false); setReason(""); }}
-          subtitle={active && previousCode ? `${active.code} ngừng phục vụ nhưng vẫn được lưu.` : undefined}>
-          <p style={{ fontSize: 14 }}>
-            {previousCode
-              ? `${previousCode} sẽ phục vụ mọi yêu cầu dự đoán sau thời điểm chuyển. Lần khôi phục được ghi vào lịch sử kích hoạt.`
-              : models.isFetching || activations.isFetching
-                ? "Đang tải lại lịch sử kích hoạt…"
-                : "Không còn phiên bản trước để khôi phục."}
-          </p>
+          subtitle={previousCode
+            ? `${previousCode} là phiên bản kích hoạt liền trước. Mọi yêu cầu dự đoán sau thời điểm chuyển sẽ dùng ${previousCode}.`
+            : models.isFetching || activations.isFetching
+              ? "Đang tải lại lịch sử kích hoạt…"
+              : "Không còn phiên bản trước để khôi phục."}>
+          {/* Figma "Khôi phục phiên bản trước": the same metric comparison as activation. */}
+          {previous && <Comparison active={active ?? null} candidate={previous} currentTestSet={currentTestSet.data ?? null} />}
           <label className="field">
             Lý do khôi phục (tùy chọn)
             <input className="input" value={reason} onChange={(e) => setReason(e.target.value)}
               placeholder="Ví dụ: Phát hiện sai số tăng bất thường trên tuyến 01" maxLength={300} />
           </label>
+          {previousCode && (
+            <p className={css.small}>
+              Hệ thống chạy thử {previousCode} trên mẫu đầu vào chuẩn trước khi chuyển; nếu lỗi,
+              {active ? ` ${active.code}` : " hệ thống"} tiếp tục phục vụ như cũ. Lần khôi phục được ghi vào lịch sử kích hoạt.
+            </p>
+          )}
           <ErrorAlert error={rollback.error} onRetry={() => rollback.mutate(
             { expectedActivationId, reason },
             { onSuccess: () => { setSuccessMsg(`Đã khôi phục phiên bản ${previousCode ?? ""}`); setRollingBack(false); setReason(""); } },
@@ -372,6 +378,7 @@ function Comparison({ active, candidate, currentTestSet }: {
     { label: "RMSE (phút)", pick: (model) => model.evaluation?.rmse, digits: 2 },
     { label: "R²", pick: (model) => model.evaluation?.r2, digits: 3 },
   ];
+  const headStyle = { whiteSpace: "normal", overflowWrap: "anywhere" } as const;
   return (
     <div className="stack" style={{ gap: 8 }}>
       <span className={css.small}>{result ? `Bộ test ${resultSource(result)}` : "Chưa có kết quả đánh giá"}</span>
@@ -383,9 +390,10 @@ function Comparison({ active, candidate, currentTestSet }: {
       <table className="table">
         <thead>
           <tr>
-            <th />
-            {active && sameSet && <th>Đang dùng · {active.code}</th>}
-            <th>Sẽ dùng · {candidate.code}</th>
+            <th>Chỉ số</th>
+            {/* Two lines so long version codes fit a phone (Figma 7-2080). */}
+            {active && sameSet && <th style={headStyle} aria-label={`Đang dùng · ${active.code}`}>Đang dùng<br /><span className="mono">{active.code}</span></th>}
+            <th style={headStyle} aria-label={`Sẽ dùng · ${candidate.code}`}>Sẽ dùng<br /><span className="mono">{candidate.code}</span></th>
           </tr>
         </thead>
         <tbody>

@@ -51,11 +51,11 @@ export function PublicLayout() {
             className={styles.searchInput}
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder={isStations ? "Tìm tên trạm xe buýt…" : "Tìm tuyến hoặc trạm…"}
+            placeholder="Tìm tuyến hoặc trạm"
           />
         </form>
         <nav className={styles.nav} aria-label="Tra cứu">
-          <NavLink to={query.trim() ? `/routes?q=${encodeURIComponent(query.trim())}` : "/routes"} className={navClass}>Tuyến</NavLink>
+          <NavLink to={query.trim() ? `/routes?q=${encodeURIComponent(query.trim())}` : "/routes"} className={({ isActive }) => navClass({ isActive: isActive || location.pathname.startsWith("/vehicles") })}>Tuyến</NavLink>
           <NavLink to={query.trim() ? `/stations?q=${encodeURIComponent(query.trim())}` : "/stations"} className={navClass}>Trạm</NavLink>
         </nav>
       </header>

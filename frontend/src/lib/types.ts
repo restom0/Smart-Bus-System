@@ -201,6 +201,15 @@ export interface AdminDirectionSummary {
   firstDeparture: string | null;
   lastDeparture: string | null;
   headwayMinutes: number | null;
+  /** False after "Ngừng sử dụng lộ trình" / "Ngừng sử dụng lịch chạy" for this direction. */
+  stopsActive: boolean;
+  scheduleActive: boolean;
+}
+
+export interface AdminDirectionState {
+  direction: number;
+  stopsActive: boolean;
+  scheduleActive: boolean;
 }
 
 export interface AdminStop {
@@ -224,6 +233,7 @@ export interface AdminRouteDetail {
   inbound: AdminStop[];
   outboundDepartures: string[];
   inboundDepartures: string[];
+  directionStates?: AdminDirectionState[];
 }
 
 export interface AdminStationRow {

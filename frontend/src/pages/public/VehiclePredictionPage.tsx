@@ -106,6 +106,24 @@ export function VehiclePredictionPage() {
             </div>
           </div>
           <ErrorAlert error={prediction.error} onRetry={() => void prediction.refetch()} />
+          {/* Figma 4-446 (mobile only): the next two stops sit above the sheet fold. */}
+          {data.state === "OK" && (data.stops?.length ?? 0) > 0 && (
+            <section className={styles.upcoming} aria-label="Sắp tới trên lộ trình của xe">
+              <span className={styles.upcomingTitle}>Sắp tới trên lộ trình của xe</span>
+              {data.stops!.slice(0, 2).map((stop) => (
+                <div key={stop.seq} className={styles.upcomingRow}>
+                  <span className={styles.upcomingName}>{stop.stationName}</span>
+                  {stop.state === "ARRIVING" ? (
+                    <span className="badge badge-best">Xe sắp đến</span>
+                  ) : stop.minutes != null ? (
+                    <span className={styles.upcomingEta}>
+                      {stop.minutes}{stop.plusMinusMinutes ? ` ± ${stop.plusMinusMinutes}` : ""} phút{stop.eta ? ` · ${stop.eta}` : ""}
+                    </span>
+                  ) : <span className={styles.small}>{stop.message ?? "—"}</span>}
+                </div>
+              ))}
+            </section>
+          )}
           {/* Figma 61-2215: with no position yet the row stays and reads "Vị trí xe cập nhật —". */}
           <div className={`${styles.freshness}${expired ? ` ${styles.freshnessStale}` : ""}`}>
             <Icon name="clock" size={16} />

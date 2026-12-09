@@ -123,9 +123,19 @@ export function ModelImportPage() {
                   <Link to="/ds/results" className="btn btn-primary" style={{ alignSelf: "flex-start" }}>Xem kết quả đánh giá</Link>
                 </>
               ) : (
-                <Alert tone="bad" title="Gói bị từ chối">
-                  Không có dữ liệu nào được lưu. Sửa gói theo các điều kiện chưa đạt rồi nhập lại.
-                </Alert>
+                <>
+                  {/* Figma 64-3988: rejection names the package and offers "Chọn gói khác". */}
+                  <Alert tone="bad" title={`Từ chối gói ${result.fileName.replace(/\.zip$/i, "")}`}>
+                    Gói không được lưu; phiên bản đang kích hoạt không đổi. Sửa gói theo các điều kiện chưa đạt rồi tải lại.
+                  </Alert>
+                  <button type="button" className="btn btn-primary" style={{ alignSelf: "flex-start" }}
+                    onClick={() => {
+                      upload.reset();
+                      document.querySelector<HTMLInputElement>('input[type=file][accept*=".zip"]')?.click();
+                    }}>
+                    Chọn gói khác
+                  </button>
+                </>
               )}
             </section>
           )}

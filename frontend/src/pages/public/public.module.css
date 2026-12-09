@@ -91,6 +91,14 @@
   overflow-x: hidden;
 }
 
+/* Figma tablet (3-247): departures in one wide row of ten chips. */
+@media (max-width: 1023px) and (min-width: 768px) {
+  .times {
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+    max-height: 92px;
+  }
+}
+
 .times :global(.time-chip) {
   min-width: 0;
 }
@@ -665,4 +673,44 @@ a.arrivalRow:hover {
   padding: 10px 12px;
   font-size: 12px;
   color: var(--muted);
+}
+
+/* Figma 4-446: mobile summary of the next stops on the vehicle sheet. */
+.upcoming {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .upcoming {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--primary-soft, #e3edf7);
+  }
+}
+
+.upcomingTitle {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.upcomingRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.upcomingName {
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.upcomingEta {
+  color: var(--primary);
+  font-weight: 700;
+  white-space: nowrap;
 }

@@ -84,6 +84,21 @@ public class AdminTransitController {
         return new SavedId(routeId);
     }
 
+    @PostMapping("/routes/{routeId}/stops/{direction}/{action:activate|deactivate}")
+    public SavedId setRouteStopsActive(@PathVariable long routeId, @PathVariable int direction,
+            @PathVariable String action) {
+        admin.setDirectionPartActive(routeId, direction, RouteDirectionStates.Part.STOPS, "activate".equals(action));
+        return new SavedId(routeId);
+    }
+
+    @PostMapping("/routes/{routeId}/schedules/{direction}/{action:activate|deactivate}")
+    public SavedId setRouteScheduleActive(@PathVariable long routeId, @PathVariable int direction,
+            @PathVariable String action) {
+        admin.setDirectionPartActive(routeId, direction, RouteDirectionStates.Part.SCHEDULE,
+                "activate".equals(action));
+        return new SavedId(routeId);
+    }
+
     @PostMapping("/routes/{routeId}/schedules/generate")
     public ScheduleGenerateResponse generateSchedules(@PathVariable long routeId,
             @RequestBody ScheduleGenerateRequest request) {

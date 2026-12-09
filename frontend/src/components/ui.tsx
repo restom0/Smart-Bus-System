@@ -162,8 +162,10 @@ export function InfoPopover({ label, title, children }: { label: string; title: 
 }
 
 /** Modal with the warning mark of the design for destructive confirmations (UC-04 3a, UC-08). */
-export function Dialog({ title, subtitle, danger, wide, children, onClose }: {
+export function Dialog({ title, subtitle, danger, wide, side, children, onClose }: {
   title: string;
+  /** Right-hand sheet (Figma UC-12 "Chi tiết lần đánh giá"). */
+  side?: boolean;
   subtitle?: ReactNode;
   danger?: boolean;
   wide?: boolean;
@@ -215,8 +217,8 @@ export function Dialog({ title, subtitle, danger, wide, children, onClose }: {
     };
   }, []);
   return (
-    <div className="dialog-backdrop" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div ref={ref} tabIndex={-1} className={`dialog${wide ? " dialog-wide" : ""}`} role="dialog" aria-modal="true"
+    <div className={`dialog-backdrop${side ? " dialog-backdrop-side" : ""}`} onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div ref={ref} tabIndex={-1} className={`dialog${wide ? " dialog-wide" : ""}${side ? " dialog-side" : ""}`} role="dialog" aria-modal="true"
         aria-labelledby={id}>
         <div className="row" style={{ alignItems: "flex-start", flexWrap: "nowrap", gap: 14 }}>
           {danger && <span className="dialog-icon"><Icon name="warning" size={22} /></span>}

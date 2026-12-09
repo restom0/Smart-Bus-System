@@ -121,6 +121,17 @@ export function useSetRouteStatus() {
   });
 }
 
+/** Figma "Ngừng sử dụng lộ trình / lịch chạy": stop or resume one direction's stop list or timetable. */
+export function useSetDirectionPartStatus(routeId: number, direction: number, part: "stops" | "schedules") {
+  const invalidate = useInvalidateTransit();
+  return useMutation({
+    mutationFn: (active: boolean) =>
+      api<{ id: number }>(`/api/v1/admin/routes/${routeId}/${part}/${direction}/${active ? "activate" : "deactivate"}`,
+        { method: "POST" }),
+    onSuccess: invalidate,
+  });
+}
+
 export function useUpdateRouteStops(routeId: number, direction: number) {
   const invalidate = useInvalidateTransit();
   return useMutation({

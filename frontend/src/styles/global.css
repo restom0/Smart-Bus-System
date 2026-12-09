@@ -959,3 +959,25 @@ textarea {
 .leaflet-tooltip.map-terminal-label::before {
   display: none;
 }
+
+/* Figma 144-11934: evaluation detail opens as a full-height sheet on the right. */
+.dialog-backdrop-side {
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 0;
+}
+
+.dialog-side {
+  width: min(400px, 100%);
+  max-height: 100vh;
+  height: 100%;
+  border-radius: 0;
+  padding: 24px 20px;
+  gap: 14px;
+}
+
+/* Phones: the detail sheet rises from the bottom (Figma 144-13258, 144-13729). */
+@media (max-width: 767px) {
+  .dialog-backdrop-side { justify-content: stretch; align-items: flex-end; }
+  .dialog-side { width: 100%; height: auto; max-height: 88vh; border-radius: 16px 16px 0 0; }
+}

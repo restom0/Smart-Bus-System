@@ -390,6 +390,41 @@ class AdminApiTest extends ApiTestSupport {
                 .andReturn().getResponse().getContentAsString()).get("directions").get(0).get("stops");
     }
 
+    /** Figma "Ngừng sử dụng lộ trình / lịch chạy": a stopped direction or timetable is hidden but kept. */
+    @Test
+    void stoppedDirectionAndTimetableAreHiddenButKept() throws Exception {
+        String token = adminToken();
+        long a = createStation(token, "Trạm chiều ngừng A", 10.7700, 106.6900);
+        long b = createStation(token, "Trạm chiều ngừng B", 10.7800, 106.7000);
+        long route = createRoute(token, "REG-DIR", a, b);
+        mvc.perform(put("/api/v1/admin/routes/" + route + "/schedules/0").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"departures\":[\"05:00\",\"05:30\"]}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/routes/" + route)).andExpect(jsonPath("$.directions[0].departures.length()").value(2));
+
+        mvc.perform(post("/api/v1/admin/routes/" + route + "/schedules/0/deactivate").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/routes/" + route)).andExpect(jsonPath("$.directions[0].departures.length()").value(0));
+        mvc.perform(put("/api/v1/admin/routes/" + route + "/schedules/0").header("Authorization", token)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"departures\":[\"06:00\"]}"))
+                .andExpect(status().isConflict());
+
+        mvc.perform(post("/api/v1/admin/routes/" + route + "/stops/0/deactivate").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/routes/" + route)).andExpect(jsonPath("$.directions.length()").value(0));
+        mvc.perform(get("/api/v1/stations/" + a)).andExpect(jsonPath("$.routes.length()").value(0));
+        // The records stay and the Admin list says they are stopped.
+        mvc.perform(get("/api/v1/admin/routes").param("q", "REG-DIR").header("Authorization", token))
+                .andExpect(jsonPath("$[0].directions[0].stopCount").value(2))
+                .andExpect(jsonPath("$[0].directions[0].departureCount").value(2))
+                .andExpect(jsonPath("$[0].directions[0].stopsActive").value(false))
+                .andExpect(jsonPath("$[0].directions[0].scheduleActive").value(false));
+
+        mvc.perform(post("/api/v1/admin/routes/" + route + "/stops/0/activate").header("Authorization", token))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/routes/" + route)).andExpect(jsonPath("$.directions.length()").value(1));
+    }
+
     @Test
     void importHistoryContainsTheLegacySeed() throws Exception {
         String response = mvc.perform(get("/api/v1/admin/imports").header("Authorization", adminToken()))

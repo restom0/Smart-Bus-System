@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { Alert, Dialog, ErrorAlert, Spinner, usePageTitle } from "../../components/ui";
+import { Alert, Dialog, ErrorAlert, RouteBadge, Spinner, usePageTitle } from "../../components/ui";
 import { useAdminRoute, useSaveRoute, useSetRouteStatus } from "../../lib/adminQueries";
 import { ApiError } from "../../lib/api";
 import type { AdminRouteDetail, AdminStop } from "../../lib/types";
@@ -88,6 +88,11 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
   const directionCount = initial ? [initial.outbound, initial.inbound].filter((list) => list.length > 0).length : 0;
   const scheduleCount = initial ? [initial.outboundDepartures, initial.inboundDepartures].filter((list) => list.length > 0).length : 0;
   const stopsPerDirection = initial ? Math.max(initial.outbound.length, initial.inbound.length) : 0;
+  const references = initial ? [
+    ...(initial.outbound.length > 0 ? ["Lộ trình · Lượt đi"] : []),
+    ...(initial.inbound.length > 0 ? ["Lộ trình · Lượt về"] : []),
+    ...(scheduleCount > 0 ? [`Lịch chạy · ${scheduleCount} lịch`] : []),
+  ] : [];
 
   return (
     <>
@@ -181,10 +186,23 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
       )}
 
       {initial && confirmDeactivate && (
-        <Dialog danger title={`Ngừng sử dụng tuyến ${initial.code}?`} subtitle={initial.name}
-          onClose={() => setConfirmDeactivate(false)}>
+        <Dialog danger title={`Ngừng sử dụng tuyến ${initial.code}?`} onClose={() => setConfirmDeactivate(false)}
+          subtitle={references.length > 0
+            ? `Tuyến đang được ${directionCount} lộ trình và ${scheduleCount} lịch chạy tham chiếu.`
+            : "Không có lộ trình hay lịch chạy nào tham chiếu tuyến này."}>
+          {/* Figma "Ngừng sử dụng tuyến": the records that depend on this route. */}
+          {references.length > 0 && (
+            <ul className={`${css.issues} ${css.refs}`}>
+              {references.map((label) => (
+                <li key={label}>
+                  <RouteBadge code={initial.code} small />
+                  <span>{label}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <p style={{ fontSize: 14 }}>
-            Tuyến sẽ không còn hiển thị với hành khách ({initial.outbound.length} trạm lượt đi, {initial.inbound.length} trạm lượt về, {initial.outboundDepartures.length + initial.inboundDepartures.length} khung giờ). Bản ghi vẫn được giữ trong cơ sở dữ liệu.
+            Tuyến sẽ không còn hiển thị với Bus user. Bản ghi tuyến vẫn được giữ trong cơ sở dữ liệu.
           </p>
           <div className={css.footerActions}>
             <button type="button" className="btn btn-secondary" onClick={() => setConfirmDeactivate(false)}>Hủy</button>

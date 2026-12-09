@@ -55,6 +55,8 @@ export function LoginPage() {
     }
   };
 
+  // Figma "sai mật khẩu": both fields turn red after a 401.
+  const rejected = error instanceof ApiError && error.status === 401;
   const fieldError = (field: string) => (error instanceof ApiError ? error.fieldError(field) : undefined);
 
   return (
@@ -83,14 +85,14 @@ export function LoginPage() {
           <h2 className="page-title" style={{ fontSize: 28 }}>Đăng nhập</h2>
           <div ref={errorBannerRef} tabIndex={-1} style={{ outline: "none" }}>
             {error instanceof ApiError && error.status === 401 ? (
-              <Alert tone="bad" title="Sai tên đăng nhập hoặc mật khẩu" />
+              <Alert tone="bad" title="Đăng nhập không thành công">Tên đăng nhập hoặc mật khẩu không đúng. Vui lòng thử lại.</Alert>
             ) : error instanceof ApiError && error.status === 422 ? null : <ErrorAlert error={error} />}
           </div>
           <label className="field">
             Tên đăng nhập
             <input ref={usernameRef} className="input" name="username" autoComplete="username" placeholder="ten.dang.nhap"
               value={username} onChange={(e) => setUsername(e.target.value)}
-              aria-invalid={Boolean(fieldError("username"))}
+              aria-invalid={Boolean(fieldError("username")) || rejected}
               aria-describedby={fieldError("username") ? "login-username-error" : undefined} />
             {fieldError("username") && <span id="login-username-error" className="field-error">{fieldError("username")}</span>}
           </label>
@@ -100,7 +102,7 @@ export function LoginPage() {
               <input ref={passwordRef} className="input" name="password" type={showPassword ? "text" : "password"}
                 autoComplete="current-password" style={{ paddingRight: 52 }}
                 value={password} onChange={(e) => setPassword(e.target.value)}
-                aria-invalid={Boolean(fieldError("password"))}
+                aria-invalid={Boolean(fieldError("password")) || rejected}
                 aria-describedby={fieldError("password") ? "login-password-error" : undefined} />
               <button type="button" onClick={() => setShowPassword((v) => !v)}
                 aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"} aria-pressed={showPassword}

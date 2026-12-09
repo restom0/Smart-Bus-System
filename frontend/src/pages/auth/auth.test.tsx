@@ -86,7 +86,7 @@ describe("console access (FR-13)", () => {
     fireEvent.change(screen.getByLabelText("Tên đăng nhập"), { target: { value: "scientist" } });
     fireEvent.change(screen.getByLabelText("Mật khẩu"), { target: { value: "wrong" } });
     fireEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
-    expect(await screen.findByText("Sai tên đăng nhập hoặc mật khẩu")).toBeInTheDocument();
+    expect(await screen.findByText("Đăng nhập không thành công")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
     expect(await screen.findByRole("heading", { name: "Nhập mô hình" })).toBeInTheDocument();

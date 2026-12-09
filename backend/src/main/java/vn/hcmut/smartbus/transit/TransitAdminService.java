@@ -17,6 +17,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.springframework.cache.CacheManager;
@@ -33,6 +34,7 @@ import vn.hcmut.smartbus.common.geo.GeoMath;
 import vn.hcmut.smartbus.common.geo.LatLng;
 import vn.hcmut.smartbus.common.geo.PolylineCodec;
 import vn.hcmut.smartbus.config.PlatformConfig;
+import vn.hcmut.smartbus.transit.AdminTransitDtos.AdminDirectionState;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.AdminDirectionSummary;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.AdminRouteDetail;
 import vn.hcmut.smartbus.transit.AdminTransitDtos.AdminRouteRow;
@@ -67,9 +69,12 @@ public class TransitAdminService {
     private final RouteScheduleRepository schedules;
     private final RouteGeometryService geometry;
     private final CacheManager cacheManager;
+    private final RouteDirectionStates directionStates;
 
     public TransitAdminService(RouteRepository routes, StationRepository stations, RouteStopRepository routeStops,
-            RouteScheduleRepository schedules, RouteGeometryService geometry, CacheManager cacheManager) {
+            RouteScheduleRepository schedules, RouteGeometryService geometry, CacheManager cacheManager,
+            RouteDirectionStates directionStates) {
+        this.directionStates = directionStates;
         this.routes = routes;
         this.stations = stations;
         this.routeStops = routeStops;
@@ -101,17 +106,19 @@ public class TransitAdminService {
                 .distinct().toList();
         Map<Long, String> stationNames = stations.findAllById(endStationIds).stream()
                 .collect(Collectors.toMap(Station::getId, Station::getName));
+        Map<String, RouteDirectionStates.State> states = directionStates.forRoutes(ids);
         return found.stream()
                 .map(route -> new AdminRouteRow(route.getId(), route.getCode(), route.getName(), route.getStatus(),
                         stopCounts.getOrDefault(route.getId() + ":" + Direction.OUTBOUND, 0L),
                         stopCounts.getOrDefault(route.getId() + ":" + Direction.INBOUND, 0L), route.getUpdatedAt(),
-                        directionSummaries(route.getId(), stopsByDirection, departuresByDirection, stationNames)))
+                        directionSummaries(route.getId(), stopsByDirection, departuresByDirection, stationNames,
+                                states)))
                 .toList();
     }
 
     private static List<AdminDirectionSummary> directionSummaries(long routeId,
             Map<String, List<RouteStop>> stopsByDirection, Map<String, List<LocalTime>> departuresByDirection,
-            Map<Long, String> stationNames) {
+            Map<Long, String> stationNames, Map<String, RouteDirectionStates.State> states) {
         List<AdminDirectionSummary> result = new ArrayList<>();
         for (int direction : new int[] {Direction.OUTBOUND, Direction.INBOUND}) {
             String key = routeId + ":" + direction;
@@ -129,12 +136,14 @@ public class TransitAdminService {
                 gaps.sort(Comparator.naturalOrder());
                 headway = Math.toIntExact(gaps.get(gaps.size() / 2));
             }
+            RouteDirectionStates.State state = states.getOrDefault(key, RouteDirectionStates.State.IN_USE);
             result.add(new AdminDirectionSummary(direction, Direction.label(direction),
                     stops.isEmpty() ? null : stationNames.get(stops.getFirst().getStationId()),
                     stops.isEmpty() ? null : stationNames.get(stops.getLast().getStationId()),
                     stops.size(), times.size(),
                     times.isEmpty() ? null : times.getFirst().format(HH_MM),
-                    times.isEmpty() ? null : times.getLast().format(HH_MM), headway));
+                    times.isEmpty() ? null : times.getLast().format(HH_MM), headway, state.stopsActive(),
+                    state.scheduleActive()));
         }
         return result;
     }
@@ -152,7 +161,32 @@ public class TransitAdminService {
                 route.getOperatorName(), route.getTicketPrice(), format(route.getOperatingStart()),
                 format(route.getOperatingEnd()), route.getStatus(), adminStops(stops, byId, Direction.OUTBOUND),
                 adminStops(stops, byId, Direction.INBOUND), departures.getOrDefault(Direction.OUTBOUND, List.of()),
-                departures.getOrDefault(Direction.INBOUND, List.of()));
+                departures.getOrDefault(Direction.INBOUND, List.of()), adminDirectionStates(routeId));
+    }
+
+    private List<AdminDirectionState> adminDirectionStates(long routeId) {
+        Map<String, RouteDirectionStates.State> states = directionStates.forRoutes(List.of(routeId));
+        return IntStream.of(Direction.OUTBOUND, Direction.INBOUND)
+                .mapToObj(direction -> {
+                    RouteDirectionStates.State state = states.getOrDefault(RouteDirectionStates.key(routeId, direction),
+                            RouteDirectionStates.State.IN_USE);
+                    return new AdminDirectionState(direction, state.stopsActive(), state.scheduleActive());
+                })
+                .toList();
+    }
+
+    /**
+     * Stops or resumes one direction's stop list or timetable (Figma "Ngừng sử dụng lộ trình / lịch chạy"). The
+     * records stay; passengers no longer see them.
+     */
+    @Transactional
+    public void setDirectionPartActive(long routeId, int direction, RouteDirectionStates.Part part, boolean active) {
+        if (direction != Direction.OUTBOUND && direction != Direction.INBOUND) {
+            throw ApiException.badRequest("Chiều phải là 0 (Lượt đi) hoặc 1 (Lượt về)");
+        }
+        routes.findById(routeId).orElseThrow(() -> ApiException.notFound("Không tìm thấy tuyến"));
+        directionStates.set(routeId, direction, part, active);
+        evictCaches(List.of(routeId));
     }
 
     @Transactional
@@ -193,6 +227,9 @@ public class TransitAdminService {
             throw ApiException.badRequest("Chiều lộ trình phải là 0 (Lượt đi) hoặc 1 (Lượt về)");
         }
         routes.findById(routeId).orElseThrow(() -> ApiException.notFound("Không tìm thấy tuyến"));
+        if (!directionStates.of(routeId, direction).stopsActive()) {
+            throw ApiException.conflict("Lộ trình " + Direction.label(direction) + " đã ngừng sử dụng, không sửa được");
+        }
         List<FieldIssue> issues = new ArrayList<>();
         List<Long> ids = validateStops(stops, "stops", issues);
         if (ids.size() < 2) {
@@ -211,6 +248,9 @@ public class TransitAdminService {
             throw ApiException.badRequest("Chiều lịch chạy phải là 0 (Lượt đi) hoặc 1 (Lượt về)");
         }
         routes.findById(routeId).orElseThrow(() -> ApiException.notFound("Không tìm thấy tuyến"));
+        if (!directionStates.of(routeId, direction).scheduleActive()) {
+            throw ApiException.conflict("Lịch chạy " + Direction.label(direction) + " đã ngừng sử dụng, không sửa được");
+        }
         List<FieldIssue> issues = new ArrayList<>();
         List<LocalTime> times = parseDepartures(departures, "departures", issues);
         if (!issues.isEmpty()) {

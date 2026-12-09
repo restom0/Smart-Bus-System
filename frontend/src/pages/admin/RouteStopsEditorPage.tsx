@@ -6,6 +6,7 @@ import { Alert, ErrorAlert, Spinner, usePageTitle } from "../../components/ui";
 import { useAdminRoute, useAdminRoutes, useAdminStations, useUpdateRouteStops } from "../../lib/adminQueries";
 import type { AdminRouteDetail, AdminStop } from "../../lib/types";
 import css from "../console.module.css";
+import { DirectionPartDanger, partActive } from "./DirectionPartStatus";
 import styles from "./RouteDirectionEditor.module.css";
 
 interface EditableStop {
@@ -22,7 +23,7 @@ export function RouteStopsEditorPage() {
   const { routeId, direction } = useParams();
   const id = routeId ? Number(routeId) : 0;
   const dir = Number(direction) === 1 ? 1 : 0;
-  const route = useAdminRoute(id);
+  const route = useAdminRoute(id || undefined);
   usePageTitle(route.data ? `Lộ trình tuyến ${route.data.code} (${DIRECTION_LABELS[dir]})` : "Thêm lộ trình");
 
   if (id && route.isPending) return <Spinner />;
@@ -136,7 +137,8 @@ function StopsEditorForm({ route, direction, initial }: {
     });
   };
 
-  const title = initial.length ? "Sửa lộ trình" : "Thêm lộ trình";
+  const locked = !partActive(route, direction, "stops");
+  const title = locked ? "Xem lộ trình" : initial.length ? "Sửa lộ trình" : "Thêm lộ trình";
   return (
     <form className="stack" onSubmit={submit}>
       <nav className={css.breadcrumb} aria-label="Đường dẫn">
@@ -146,7 +148,7 @@ function StopsEditorForm({ route, direction, initial }: {
         <span>/</span>
         <span>{title}</span>
       </nav>
-      <h1 className="page-title">{title}</h1>
+      <h1 className="page-title">{route && initial.length ? `${title} ${route.code} · ${DIRECTION_LABELS[direction]}` : title}</h1>
 
       <div className={css.columns}>
         <section className="card">
@@ -156,7 +158,7 @@ function StopsEditorForm({ route, direction, initial }: {
             <label className="field">
               Trạng thái
               <input className="input" readOnly
-                value={!route ? "—" : route.status === "ACTIVE" ? "Đang hoạt động" : "Ngừng sử dụng"} />
+                value={!route ? "—" : route.status === "ACTIVE" && !locked ? "Đang hoạt động" : "Ngừng sử dụng"} />
             </label>
             <label className="field">
               Áp dụng từ
@@ -175,7 +177,7 @@ function StopsEditorForm({ route, direction, initial }: {
               <li
                 key={stop.key}
                 className={styles.stopRow}
-                draggable
+                draggable={!locked}
                 onDragStart={() => setDragIndex(index)}
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={() => {
@@ -187,7 +189,7 @@ function StopsEditorForm({ route, direction, initial }: {
                 <span className={styles.stopName} tabIndex={0} title="Kéo thả hoặc dùng phím ↑ ↓ để đổi thứ tự"
                   aria-label={`Trạm ${index + 1}: ${stop.name}. Phím mũi tên lên hoặc xuống để đổi thứ tự`}
                   onKeyDown={(e) => {
-                    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+                    if (!locked && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
                       e.preventDefault();
                       move(index, index + (e.key === "ArrowUp" ? -1 : 1));
                     }
@@ -195,10 +197,12 @@ function StopsEditorForm({ route, direction, initial }: {
                   {stop.name}
                   {!stop.active && <span className="badge badge-muted">Ngừng sử dụng</span>}
                 </span>
-                <button type="button" className={styles.remove} aria-label={`Xóa trạm ${stop.name}`}
-                  onClick={() => update(stops.filter((_, i) => i !== index))}>
-                  <Icon name="cross" size={16} />
-                </button>
+                {!locked && (
+                  <button type="button" className={styles.remove} aria-label={`Xóa trạm ${stop.name}`}
+                    onClick={() => update(stops.filter((_, i) => i !== index))}>
+                    <Icon name="cross" size={16} />
+                  </button>
+                )}
               </li>
             ))}
           </ol>
@@ -219,7 +223,7 @@ function StopsEditorForm({ route, direction, initial }: {
             </div>
           ) : (
             <div>
-              <button type="button" className="btn btn-secondary btn-sm" disabled={!route} onClick={() => setAdding(true)}>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={!route || locked} onClick={() => setAdding(true)}>
                 <Icon name="plus" size={14} />Thêm trạm
               </button>
             </div>
@@ -229,10 +233,11 @@ function StopsEditorForm({ route, direction, initial }: {
 
       <div className={css.footerActions}>
         <Link to={back} className="btn btn-secondary" style={{ color: "var(--ink)" }}>Hủy</Link>
-        <button type="submit" className="btn btn-primary" disabled={!route || save.isPending || stops.length === 1}>
+        <button type="submit" className="btn btn-primary" disabled={!route || locked || save.isPending || stops.length === 1}>
           {save.isPending ? "Đang lưu…" : "Lưu lộ trình"}
         </button>
       </div>
+      {route && initial.length > 0 && <DirectionPartDanger route={route} direction={direction} part="stops" back={back} />}
     </form>
   );
 }

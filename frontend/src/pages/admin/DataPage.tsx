@@ -24,11 +24,23 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /** Set by the editors when they navigate back here, so the admin sees what was saved (Figma 144-24931). */
-type SavedState = { saved?: string; created?: boolean; kind?: "route" | "station" | "stops" | "schedule" };
+type SavedState = { saved?: string; created?: boolean; stopped?: boolean; kind?: "route" | "station" | "stops" | "schedule" };
 
 const OK_TEXT = "Hành khách thấy dữ liệu mới ngay khi tra cứu.";
 
-function SavedNotice({ saved, created, kind = "route" }: { saved: string; created?: boolean; kind?: SavedState["kind"] }) {
+const STOPPED_TEXT = "đã ẩn khỏi ứng dụng hành khách; dữ liệu cũ vẫn được lưu lại.";
+const NOUNS: Record<NonNullable<SavedState["kind"]>, [string, string]> = {
+  route: ["tuyến", "Tuyến"], station: ["trạm", "Trạm"], stops: ["lộ trình", "Lộ trình"], schedule: ["lịch chạy", "Lịch chạy"],
+};
+
+function SavedNotice({ saved, created, stopped, kind = "route" }: {
+  saved: string; created?: boolean; stopped?: boolean; kind?: SavedState["kind"];
+}) {
+  // Figma "… sau ngừng sử dụng" (144-2330, 144-3227, 144-3663, 75-892).
+  if (stopped) {
+    const [noun, Noun] = NOUNS[kind];
+    return <Alert tone="info" title={`Đã ngừng sử dụng ${noun} ${saved}`}>{Noun} {STOPPED_TEXT}</Alert>;
+  }
   if (kind === "station") {
     return created ? (
       <Alert tone="info" title={`Đã thêm trạm ${saved}`}>
@@ -69,7 +81,7 @@ export function DataPage() {
           <Link to="/admin/schedules/new" className="btn btn-primary"><Icon name="plus" />Thêm lịch chạy</Link>
         )}
       </div>
-      {saved && <SavedNotice saved={saved} created={savedState?.created} kind={savedState?.kind} />}
+      {saved && <SavedNotice saved={saved} created={savedState?.created} stopped={savedState?.stopped} kind={savedState?.kind} />}
       <div className={css.tabs} role="tablist" aria-label="Loại dữ liệu">
         {TABS.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={item.id === tab}
@@ -351,6 +363,12 @@ interface DirectionRow {
   summary: AdminDirectionSummary;
 }
 
+/** A timetable is also out of use once its direction's stop list is stopped: passengers see neither. */
+function directionInUse(row: DirectionRow, mode: "stops" | "schedules") {
+  if (row.route.status !== "ACTIVE" || row.summary.stopsActive === false) return false;
+  return mode === "stops" || row.summary.scheduleActive !== false;
+}
+
 /** Figma "Lộ trình theo chiều" / "Lịch chạy": one row per route and direction. */
 function RouteDataTab({ mode }: { mode: "stops" | "schedules" }) {
   const [query, setQuery] = useState("");
@@ -359,16 +377,19 @@ function RouteDataTab({ mode }: { mode: "stops" | "schedules" }) {
   const routes = useAdminRoutes(useDeferredValue(query));
   const segment = mode === "stops" ? "stops" : "schedules";
   const rows = useMemo<DirectionRow[]>(() => (routes.data ?? [])
-    .filter((route) => !status || route.status === status)
     .flatMap((route) => (route.directions ?? [])
       .filter((summary) => (mode === "stops" ? summary.stopCount > 0 : summary.departureCount > 0))
-      .map((summary) => ({ key: `${route.id}-${summary.direction}`, route, summary }))), [routes.data, status, mode]);
+      .map((summary) => ({ key: `${route.id}-${summary.direction}`, route, summary })))
+    .filter((row) => !status || (status === "ACTIVE") === directionInUse(row, mode)),
+  [routes.data, status, mode]);
   const pageRows = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
 
+  // A row is in use only when its route is and its own stop list or timetable has not been stopped.
+  const inUse = (row: DirectionRow) => directionInUse(row, mode);
   const action = (row: DirectionRow) => (
     <span className={css.actions}>
       <Link to={`/admin/routes/${row.route.id}/${segment}/${row.summary.direction}`} className={css.linkButton}>
-        {row.route.status === "ACTIVE" ? "Sửa" : "Xem"}
+        {inUse(row) ? "Sửa" : "Xem"}
       </Link>
     </span>
   );
@@ -398,14 +419,14 @@ function RouteDataTab({ mode }: { mode: "stops" | "schedules" }) {
               { header: "Tuyến", width: "90px", cell: (row) => <span className={css.code}>{row.route.code}</span> },
               { header: "Chiều · trạm đầu → trạm cuối", cell: chieu },
               { header: "Số trạm", cell: (row) => <span className="mono">{row.summary.stopCount}</span> },
-              { header: "Trạng thái", cell: (row) => <StatusBadge active={row.route.status === "ACTIVE"} /> },
+              { header: "Trạng thái", cell: (row) => <StatusBadge active={inUse(row)} /> },
               { header: "Cập nhật", cell: (row) => <span className={`mono ${css.small}`}>{dateTime(row.route.updatedAt)}</span> },
               { header: "Thao tác", align: "right", cell: action },
             ] : [
               { header: "Tuyến", width: "90px", cell: (row) => <span className={css.code}>{row.route.code}</span> },
               { header: "Chiều · ngày áp dụng", cell: chieu },
               { header: "Giờ chạy", cell: (row) => <span className="mono">{hours(row)}</span> },
-              { header: "Trạng thái", cell: (row) => <StatusBadge active={row.route.status === "ACTIVE"} /> },
+              { header: "Trạng thái", cell: (row) => <StatusBadge active={inUse(row)} /> },
               { header: "Số chuyến · giãn cách", cell: (row) => <span className={`mono ${css.small}`}>{trips(row)}</span> },
               { header: "Thao tác", align: "right", cell: action },
             ]}
@@ -415,14 +436,14 @@ function RouteDataTab({ mode }: { mode: "stops" | "schedules" }) {
                   <RouteBadge code={row.route.code} small />
                   <span className="stack" style={{ gap: 4, minWidth: 0 }}>
                     <strong>{chieu(row)}</strong>
-                    <span><StatusBadge active={row.route.status === "ACTIVE"} /></span>
+                    <span><StatusBadge active={inUse(row)} /></span>
                   </span>
                 </span>
                 <CardFacts facts={mode === "stops"
                   ? [["Số trạm", row.summary.stopCount], ["Cập nhật", dateTime(row.route.updatedAt)]]
                   : [["Giờ chạy", hours(row)], ["Số chuyến · giãn cách", trips(row)]]} />
                 <CardAction to={`/admin/routes/${row.route.id}/${segment}/${row.summary.direction}`}
-                  active={row.route.status === "ACTIVE"} />
+                  active={inUse(row)} />
               </>
             )}
           />
