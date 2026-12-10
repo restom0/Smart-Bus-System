@@ -121,7 +121,8 @@ services:
     <<: *spark
     hostname: spark-worker
     command: ["spark-class", "org.apache.spark.deploy.worker.Worker", "spark://spark-master:7077",
-              "--cores", "${SPARK_WORKER_CORES:-6}", "--memory", "${SPARK_WORKER_MEMORY:-6g}", "--webui-port", "8081"]
+              "--cores", "${SPARK_WORKER_CORES:-6}", "--memory", "${SPARK_WORKER_MEMORY:-6g}", "--webui-port", "8081",
+              "--work-dir", "/tmp/spark-work"]   # SPARK_HOME/work is not writable by the smartbus user
     ports:
       - "127.0.0.1:8091:8081"
     depends_on:

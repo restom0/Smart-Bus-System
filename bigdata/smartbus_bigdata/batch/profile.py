@@ -25,7 +25,7 @@ def arrival_statistics(bronze, source: str) -> dict:
     so_far = in_file.rowsBetween(Window.unboundedPreceding, Window.currentRow)
     before = Window.partitionBy("source_file", "vehicle").orderBy("arrival").rowsBetween(Window.unboundedPreceding, -1)
     same_message = Window.partitionBy("source_file", "vehicle", "ts", *PAYLOAD).orderBy("arrival")
-    stamped = files.select("source_file", "vehicle", "ts", *PAYLOAD,
+    stamped = files.select("source_file", "vehicle", "ts", *PAYLOAD, "arrival",  # same_message orders by arrival
                            F.row_number().over(in_file).alias("row"),
                            F.max("ts").over(so_far).alias("stream_time"),
                            F.max("ts").over(before).alias("vehicle_max"),
