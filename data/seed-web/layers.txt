@@ -1,0 +1,5 @@
+# Seed the web app's database is built from, one folder per line (relative to this file), in migration order:
+# V2 loads the first, V6 upserts the second, V7 drops MCPT stops appended past a legacy route's last stop.
+# Point seed_dir here so Spark and the ML pipeline use the stop lists the backend serves.
+../../backend/src/main/resources/db/seed
+../seed-mcpt

@@ -35,6 +35,7 @@ ENV PATH="${SPARK_HOME}/bin:${PATH}"
 
 COPY backend/src/main/resources/db/seed backend/src/main/resources/db/seed
 COPY data/seed-mcpt/*.csv.gz data/seed-mcpt/
+COPY data/seed-web/layers.txt data/seed-web/
 COPY ml/config.yaml ml/config.yaml
 COPY ml/smartbus_ml ml/smartbus_ml
 COPY bigdata/config.yaml bigdata/sensor_profile.sample.json bigdata/

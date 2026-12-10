@@ -14,6 +14,7 @@ import pandas as pd
 
 from smartbus_bigdata.config import Settings
 from smartbus_bigdata.context import network
+from smartbus_ml.transit import read_seed
 from smartbus_bigdata.schema import (BRONZE_GPS, REFERENCE, STREAM_GPS, WAYPOINT, local_date, message_schema,
                                      waypoint_columns)
 
@@ -63,7 +64,7 @@ def write_reference(spark, settings: Settings) -> dict:
              "station_name": stop.name, "distance_m": stop.distance_m}
             for (route_id, direction), shape in sorted(routes.directions.items()) for stop in shape.stops]),
     }
-    stations = pd.read_csv(settings.seed_dir / "stations.csv.gz", dtype=str, keep_default_na=False)
+    stations = read_seed(settings.seed_dir, "stations")
     stations = stations.rename(columns={"external_id": "station_id"})
     stations["station_id"] = stations["station_id"].astype("int64")
     stations[["lat", "lng"]] = stations[["lat", "lng"]].apply(pd.to_numeric, errors="coerce")

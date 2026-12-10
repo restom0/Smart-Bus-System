@@ -1,5 +1,5 @@
 # Smart Bus App training pipeline (FR-10). Paths are relative to this file.
-seed_dir: ../data/seed-mcpt                       # 195 MCPT routes, stops, geometry, vehicles (P1-3)
+seed_dir: ../data/seed-web                        # backend seed + MCPT, merged like migrations V2/V6/V7 (same stops as the web app)
 raw_dir: data/raw                                 # put the Kaggle "HCMC BUS GPS DATASET" files here
 out_dir: out
 timezone: Asia/Ho_Chi_Minh                        # used for timestamps without a zone
