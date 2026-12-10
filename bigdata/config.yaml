@@ -2,7 +2,7 @@
 # Every key listed in smartbus_bigdata/config.py ENV can be overridden by that environment variable;
 # docker-compose.yml sets them for the containers.
 ml_config: ../ml/config.yaml          # matching, labels, models, split, test set: shared with the local pipeline
-seed_dir: ../data/seed-mcpt                      # 195 MCPT routes (P1-3, aligned with backend V6 migration)
+seed_dir: ../data/seed-web                       # backend seed + MCPT, merged like migrations V2/V6/V7 (same stops as the web app)
 out_dir: out                          # model packages, test set, reports, sensor profile
 
 kaggle:                               # HCMC BUS GPS DATASET: 517 JSON files, 34.9 GB, 2025-03-20 -> 2025-05-11

@@ -61,7 +61,7 @@ export function DirectionPartDanger({ route, direction, part, back }: {
           </button>
         ) : (
           <button type="button" className="btn btn-secondary" disabled={setStatus.isPending}
-            onClick={() => setStatus.mutate(true, { onSuccess: () => navigate(back, { state: { saved: name, kind } }) })}>
+            onClick={() => setStatus.mutate(true, { onSuccess: () => navigate(back, { state: { saved: name, kind, resumed: true } }) })}>
             Dùng lại {noun}
           </button>
         )}

@@ -32,6 +32,7 @@ from smartbus_bigdata.analytics import (
     svd_anomaly_detection,
 )
 from smartbus_bigdata.mapreduce import run_local_mapreduce
+from smartbus_ml.transit import LAYERS_FILE, read_seed
 from smartbus_bigdata.sketches import (
     BloomFilter,
     CountMinSketch,
@@ -375,8 +376,8 @@ def run_e6_analytics(seed_dir: Path | None = None) -> dict:
 
     # Ch.6 & Ch.9 Graph PageRank / HITS / PPR
     edges = []
-    if seed_dir and (seed_dir / "route_stops.csv.gz").exists():
-        rs_df = pd.read_csv(seed_dir / "route_stops.csv.gz", usecols=["route_external_id", "direction", "seq", "station_external_id"])
+    if seed_dir and ((seed_dir / "route_stops.csv.gz").exists() or (seed_dir / LAYERS_FILE).exists()):
+        rs_df = read_seed(seed_dir, "route_stops")[["route_external_id", "direction", "seq", "station_external_id"]].astype(int)
         edges = list(rs_df.itertuples(index=False, name=None))
     else:
         edges = [(1, 0, i, 100 + i) for i in range(10)] + [(56, 0, i, 105 + i) for i in range(10)]

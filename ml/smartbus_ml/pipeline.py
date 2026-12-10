@@ -29,7 +29,7 @@ from smartbus_ml.train import (
     trip_block_bootstrap_ci,
     tune_random_forest,
 )
-from smartbus_ml.transit import load_network, read_route_mapping
+from smartbus_ml.transit import load_network, read_route_mapping, seed_files
 from smartbus_ml.trips import assign_routes, match_trips
 
 
@@ -90,7 +90,7 @@ def run(cfg: Config, version_tag: str | None = None, log=print) -> dict:
         "raw_files": [p.name for p in files],
         "received_fixes": received,
         "dropped": dict(sorted(Counter(dropped).items())),
-        "reference_version": data_version(sorted(cfg.path("seed_dir").rglob("*.csv.gz")) +
+        "reference_version": data_version(seed_files(cfg.path("seed_dir")) +
                                           sorted(cfg.path("raw_dir").rglob(MAPPING_FILE))),
     }
     return export(cfg, splits, data_version(files), details, version_tag=version_tag, log=log)

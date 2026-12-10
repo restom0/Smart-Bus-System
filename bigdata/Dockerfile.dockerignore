@@ -10,4 +10,5 @@
 !bigdata/smartbus_bigdata
 !backend/src/main/resources/db/seed
 !data/seed-mcpt/*.csv.gz
+!data/seed-web/layers.txt
 **/__pycache__

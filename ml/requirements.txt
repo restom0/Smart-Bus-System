@@ -1,7 +1,7 @@
 numpy>=2.2
 pandas>=2.2
 pyarrow>=17
-scikit-learn>=1.6
+scikit-learn>=1.6,<1.10  # 1.10 removed PassiveAggressiveClassifier, which skl2onnx 1.20 still imports
 skl2onnx>=1.19
 onnx>=1.18
 onnxruntime>=1.22

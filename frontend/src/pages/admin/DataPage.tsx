@@ -24,22 +24,27 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 /** Set by the editors when they navigate back here, so the admin sees what was saved (Figma 144-24931). */
-type SavedState = { saved?: string; created?: boolean; stopped?: boolean; kind?: "route" | "station" | "stops" | "schedule" };
+type SavedState = { saved?: string; created?: boolean; stopped?: boolean; resumed?: boolean; kind?: "route" | "station" | "stops" | "schedule" };
 
 const OK_TEXT = "Hành khách thấy dữ liệu mới ngay khi tra cứu.";
 
 const STOPPED_TEXT = "đã ẩn khỏi ứng dụng hành khách; dữ liệu cũ vẫn được lưu lại.";
+const RESUMED_TEXT = "hiển thị lại với hành khách ngay khi tra cứu.";
 const NOUNS: Record<NonNullable<SavedState["kind"]>, [string, string]> = {
   route: ["tuyến", "Tuyến"], station: ["trạm", "Trạm"], stops: ["lộ trình", "Lộ trình"], schedule: ["lịch chạy", "Lịch chạy"],
 };
 
-function SavedNotice({ saved, created, stopped, kind = "route" }: {
-  saved: string; created?: boolean; stopped?: boolean; kind?: SavedState["kind"];
+function SavedNotice({ saved, created, stopped, resumed, kind = "route" }: {
+  saved: string; created?: boolean; stopped?: boolean; resumed?: boolean; kind?: SavedState["kind"];
 }) {
   // Figma "… sau ngừng sử dụng" (144-2330, 144-3227, 144-3663, 75-892).
   if (stopped) {
     const [noun, Noun] = NOUNS[kind];
     return <Alert tone="info" title={`Đã ngừng sử dụng ${noun} ${saved}`}>{Noun} {STOPPED_TEXT}</Alert>;
+  }
+  if (resumed) {
+    const [noun, Noun] = NOUNS[kind];
+    return <Alert tone="ok" title={`Đã dùng lại ${noun} ${saved}`}>{Noun} {RESUMED_TEXT}</Alert>;
   }
   if (kind === "station") {
     return created ? (
@@ -81,7 +86,7 @@ export function DataPage() {
           <Link to="/admin/schedules/new" className="btn btn-primary"><Icon name="plus" />Thêm lịch chạy</Link>
         )}
       </div>
-      {saved && <SavedNotice saved={saved} created={savedState?.created} stopped={savedState?.stopped} kind={savedState?.kind} />}
+      {saved && <SavedNotice saved={saved} created={savedState?.created} stopped={savedState?.stopped} resumed={savedState?.resumed} kind={savedState?.kind} />}
       <div className={css.tabs} role="tablist" aria-label="Loại dữ liệu">
         {TABS.map((item) => (
           <button key={item.id} type="button" role="tab" aria-selected={item.id === tab}

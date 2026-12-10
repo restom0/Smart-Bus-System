@@ -12,6 +12,8 @@ export function PublicLayout() {
   const isSearchPage = location.pathname === "/routes" || location.pathname === "/stations";
   const urlQuery = new URLSearchParams(location.search).get("q") ?? "";
   const [draft, setDraft] = useState("");
+  // The search only covers the selected tab: route pages (and the map home) search routes, station pages stations.
+  const placeholder = isStations ? "Tìm trạm theo tên hoặc mã trạm" : "Tìm tuyến theo số hoặc tên tuyến";
   const query = isSearchPage ? urlQuery : draft;
 
   const navClass = ({ isActive }: { isActive: boolean }) =>
@@ -44,14 +46,14 @@ export function PublicLayout() {
         </Link>
         <form className={styles.search} role="search" onSubmit={onSearch}>
           <Icon name="search" />
-          <label className="sr-only" htmlFor="header-search">Tìm tuyến hoặc trạm</label>
+          <label className="sr-only" htmlFor="header-search">{placeholder}</label>
           <input
             id="header-search"
             type="search"
             className={styles.searchInput}
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
-            placeholder="Tìm tuyến hoặc trạm"
+            placeholder={placeholder}
           />
         </form>
         <nav className={styles.nav} aria-label="Tra cứu">

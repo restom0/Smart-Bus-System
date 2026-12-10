@@ -178,7 +178,7 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
             </button>
           ) : (
             <button type="button" className="btn btn-secondary" disabled={setRouteStatus.isPending}
-              onClick={() => setRouteStatus.mutate({ id: initial.id, active: true }, { onSuccess: () => navigate("/admin/data") })}>
+              onClick={() => setRouteStatus.mutate({ id: initial.id, active: true }, { onSuccess: () => navigate("/admin/data", { state: { saved: initial.code, kind: "route", resumed: true } }) })}>
               Dùng lại tuyến
             </button>
           )}
@@ -208,7 +208,7 @@ function RouteEditor({ routeId, initial }: { routeId?: number; initial: AdminRou
             <button type="button" className="btn btn-secondary" onClick={() => setConfirmDeactivate(false)}>Hủy</button>
             <button type="button" className="btn btn-danger" disabled={setRouteStatus.isPending}
               onClick={() => setRouteStatus.mutate({ id: initial.id, active: false }, {
-                onSuccess: () => { setConfirmDeactivate(false); navigate("/admin/data"); },
+                onSuccess: () => { setConfirmDeactivate(false); navigate("/admin/data", { state: { saved: initial.code, kind: "route", stopped: true } }); },
               })}>
               Xác nhận ngừng sử dụng
             </button>
